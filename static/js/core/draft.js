@@ -291,6 +291,17 @@ export async function load() {
   mark();
 }
 
+/** The lists of ComfyUI may come after the drafts: a draft without a main model then gets the default, as on the server. */
+store.on("catalog", () => {
+  const defaults = store.get("catalog")?.defaults || {};
+  for (const ws of WS) {
+    const s = slots[ws], other = defaults[ws];
+    if (!s.draft || s.draft.models.checkpoint || !other?.models.checkpoint || other.form.mode !== s.draft.form.mode) continue;
+    s.draft = write(s.draft, ["models", "checkpoint"], other.models.checkpoint);
+    tell(ws, "server");
+  }
+});
+
 async function refresh(ws) {
   const { drafts } = await api.get("/api/drafts");
   const s = slots[ws];

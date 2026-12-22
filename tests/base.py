@@ -21,7 +21,7 @@ from .fake_comfy import FakeComfy
 from .fake_llm import FakeLLM
 
 REPO = Path(__file__).resolve().parent.parent
-FAST = {"monitor_active_s": 0.15, "monitor_idle_s": 0.15, "ws_retry_s": 0.05, "ws_ping_s": 5.0, "queue_wait_s": 0.04,
+FAST = {"experience_s": 0.15, "monitor_active_s": 0.15, "monitor_idle_s": 0.15, "ws_retry_s": 0.05, "ws_ping_s": 5.0, "queue_wait_s": 0.04,
         "chain_grace_s": 0.4, "chain_poll_s": 0.03, "miss_limit": 4, "llm_retry_s": 0.05, "loading_quiet_s": 0.1,
         "gate_free_s": 0.3, "gate_poll_s": 0.02, "llm_idle_s": 5.0, "llm_total_s": 20.0, "job_poll_s": 0.05,
         "refmod_s": 10.0}
@@ -241,6 +241,14 @@ class AppCase(unittest.TestCase):
     def crash(self) -> None:
         """Ends the app without letting the services tidy up: what a killed process leaves on disk."""
         app, self.app = self.app, None
+        copied = threading.Event()
+
+        def dead(*_args: Any, **_kw: Any) -> None:          # a prompt sent after the copy would be one the disk knows nothing of
+            copied.wait(10)
+            raise module("errors").Cancelled()
+
+        if app.comfy is not None:
+            app.comfy.submit = dead
         frozen = self.tmp / "frozen"
         shutil.rmtree(frozen, ignore_errors=True)
         ignore = shutil.ignore_patterns("lock", "*.log")
@@ -250,6 +258,7 @@ class AppCase(unittest.TestCase):
                 break
             except (OSError, shutil.Error):
                 time.sleep(0.02)
+        copied.set()
         app.stop()
         shutil.rmtree(self.tmp / "data", ignore_errors=True)
         shutil.copytree(frozen, self.tmp / "data", dirs_exist_ok=True)

@@ -58,8 +58,15 @@ class History:
             return False
         if query.get("fav") in ("1", "true") and not row["fav"]:
             return False
-        if query.get("rating") and row["rating"] != query["rating"]:
-            return False
+        stars = row["rating"]
+        rating = str(query.get("rating") or "")             # "4", a range "4-5", or "none"
+        if rating == "none":
+            if stars:
+                return False
+        elif rating:
+            low, _, high = rating.partition("-")
+            if not (low.isdecimal() and (high or low).isdecimal()) or not int(low) <= stars <= int(high or low):
+                return False
         if query.get("tag") and query["tag"] not in extra["tags"]:
             return False
         return all(w in extra["text"] or row["id"].startswith(w) for w in words)
@@ -69,7 +76,7 @@ class History:
         """`before` = id of the last row the page has, or its `created`."""
         if not before:
             return rows
-        if before.isdigit():
+        if before.isdecimal():
             return [r for r in rows if r["created"] < int(before)]
         last = next((r for r in every if r["id"] == before), None)
         if last is None:
@@ -86,8 +93,8 @@ class History:
                 if not isinstance(value, bool):
                     raise bad(key, "fav 必須是 true 或 false")
             elif key == "rating":
-                if value not in ("", "up", "down"):
-                    raise bad(key, "rating 只能是空白、up 或 down")
+                if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 5:
+                    raise bad(key, "評分必須是 1 到 5，0 代表沒有評分")
             elif key == "tags":
                 if not isinstance(value, list) or len(value) > 20 or not all(isinstance(t, str) for t in value):
                     raise bad(key, "tags 必須是最多 20 個文字")
@@ -117,6 +124,10 @@ class History:
         return [self._delete(job_id, files) for job_id in ids]
 
     def _delete(self, job_id: str, files: bool) -> str:
+        with self.jobs.leaving(job_id):
+            return self._to_trash(job_id, files)
+
+    def _to_trash(self, job_id: str, files: bool) -> str:
         job = self.jobs.snapshot(job_id)
         paths = self._own_files(job_id)
         if files:
@@ -133,6 +144,8 @@ class History:
                 except (ApiError, OSError):
                     pass
         title = job["title"] or job["draft"]["form"].get("prompt", "")[:60] or job_id[:8]
+        if self.app.experience is not None:
+            self.app.experience.remember(job)
         trash_id = self.app.trash.put("history", title, paths, {"job": job})
         self.jobs.drop([job_id])
         if any(p for p in paths if self.app.cfg.media_root and Path(self.app.cfg.media_root) in p.parents):

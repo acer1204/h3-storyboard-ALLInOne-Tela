@@ -56,6 +56,12 @@ class Requests(Base):
         self.assertEqual(reply.status, 403)
         self.assertFalse([h for h in reply.headers if h.startswith("access-control")])
 
+    def test_a_request_line_without_version(self) -> None:
+        import socket
+        with socket.create_connection(("127.0.0.1", self.http.port), timeout=5) as sock:
+            sock.sendall(b"GET /\r\n\r\n")
+            self.assertIn(b"bad_host", sock.makefile("rb").read())
+
     def test_errors_have_an_envelope(self) -> None:
         self.envelope(self.http.get("/api/nope"), 404, "no_route")
         self.assertEqual(self.http.delete("/api/about").status, 405)

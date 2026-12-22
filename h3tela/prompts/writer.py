@@ -24,11 +24,18 @@ _TRANSLATE = """把下面的视频提示词翻成台湾使用的繁体中文，�
 HOT = {"ref": 0.6, "frames": 0.6, "film": 0.4}
 
 
+# the author's own examples have these lines in English, and models copy them
+_CHINESE = "例如写「<Subject 1> 是 <Picture 1> 中的人物。」，不写「<Subject 1> is the person from <Picture 1>.」；" \
+    "写「fully_preserved - 保留 <Picture 1> 的外貌。」，不写「fully_preserved - the identity is retained.」。"
+
+
 def output_rules(spec: Spec) -> str:
     """The part of OUTPUT that is the same for all prompts of a job."""
     names = names_of(spec)
     body = "正文用英文（<d> 里的台词保留原语言），全文没有中文。" if english(spec) else \
-        "正文用简体中文；段落名、标签、任务类型、关系标记、镜头标记和运镜术语用英文。"
+        "正文用简体中文；段落名、标签、任务类型、关系标记、镜头标记和运镜术语用英文。每一段的说明都写中文句子，" \
+        + ("包括 subject_definitions、summary 和 retention_analysis；" if len(names) == 6 else "") + "规则里的英文例句只看格式，不照抄英文。" \
+        + (_CHINESE if len(names) == 6 else "")
     out = ["=== OUTPUT ===", "只输出提示词正文：不写解释、Markdown 符号或代码块。",
            f"按顺序写{'六' if len(names) == 6 else '三'}段，每个名称单独一行、各一次、都有内容：", " / ".join(f"{n}:" for n in names), body]
     if len(names) == 3:
@@ -77,6 +84,9 @@ def unit_rules(spec: Spec) -> str:
     low, high = length_range(spec)
     main = names_of(spec)[0 if three else 3]
     out.append(f"篇幅：{main} 约 {low}-{high} {'个英文词' if english(spec) else '字'}" + ("，每个镜头篇幅相近。" if spec.shots and spec.shots > 1 else "。"))
+    if spec.profile.startswith(("swap.", "transfer")):
+        out.append("手和脚：detailed_description 必须写清人物的双手（裸手或手套、五指、肤色）、袖口到手腕、小腿被什么盖住、脚上穿什么鞋，照图片写；"
+                   "图片里看不到的按人物的样子补全，真人写成和脸同肤色的裸手。同时写明原片人物的手套、关节、护具和身体颜色都不留下。")
     if spec.profile == "swap.remake":
         out.append(("FACTS 写了灰色白模：按模板写 grey depth model 的句子。" if spec.white else "头部处理是原片：不要写 grey depth model 或灰色头的句子。")
                    + "<Video 1> 那一行要有 “Not kept at any moment:” 清单。没有的图卡不要写。")
@@ -113,9 +123,11 @@ class Request:
         if len(spec.images) > 12:
             self.degraded.append("圖片超過 12 張，只看前 12 張")
         self.example = registry.example(spec.values.get("dr.style", "")) if spec.profile == "film" else ""
+        self.rules = True                                   # the condensed ratings; the user's own text always stays
+        self.learned: dict[str, Any] = {"manual": False, "rules": 0}
         self.system = self.build_system()
         steps = [self.no_example, self.one_sheet, self.no_frames, lambda: self.smaller(768, "picture"),
-                 lambda: self.smaller(640, "picture"), lambda: self.smaller(640, "face"), self.lean_rules, self.short_answer]
+                 lambda: self.smaller(640, "picture"), lambda: self.smaller(640, "face"), self.no_rules, self.lean_rules, self.short_answer]
         for step in steps:
             if self.need() <= self.room():
                 break
@@ -124,7 +136,7 @@ class Request:
                 self.degraded.append(note)
         if self.need() > self.room():
             raise ApiError(422, "llm_error", f"內容放不進語言模型的上下文：約需 {self.need()}，可用 {self.room()}（上下文 {self.n_ctx}）。"
-                           "請調大上下文，或減少圖片和文字", {"retry": False})
+                           "請調大上下文，或減少圖片和文字" + ("，或縮短「模型經驗」裡自己寫的部分" if self.learned["manual"] else ""), {"retry": False})
 
     def room(self) -> int:
         return budget.room(self.n_ctx, self.max_tokens)
@@ -135,7 +147,7 @@ class Request:
     def build_system(self) -> str:
         spec, registry = self.spec, self.ctx.app.prompts.registry
         wanted, lost = registry.select(spec.profile, lean=self.lean, flags=tuple(flags_of(spec, self.lean)))
-        more = [(k, v) for k, v in spec.values.items() if v and v != "custom"]
+        more = [(k, v) for k, v in spec.values.items() if v]
         more += [(x.partition(":")[0], x.partition(":")[2]) for x in spec.extra]
         if self.example:
             more.append(("dr.example", self.example))
@@ -150,7 +162,16 @@ class Request:
             self.ctx.warn(text)
         self.sections = [registry.info(*key) for key in wanted]
         lang = "en" if english(spec) else "zh"
-        return "\n\n".join([ADAPTER, registry.rules(wanted, lang=lang, profile=spec.profile), output_rules(spec)])
+        parts = [ADAPTER, registry.rules(wanted, lang=lang, profile=spec.profile), self.experience(), output_rules(spec)]
+        return "\n\n".join(x for x in parts if x)
+
+    def experience(self) -> str:
+        """模型經驗, after the skill and before the format, which always has the last word."""
+        service = self.ctx.app.experience
+        if service is None:
+            return ""
+        text, self.learned = service.block(self.ctx.draft["ws"], self.rules)
+        return text
 
     def parts(self) -> list[Any]:
         spec = self.spec
@@ -197,6 +218,13 @@ class Request:
                 changed = True
         return f"{'臉部特寫' if kind == 'face' else '圖片'}縮小到 {edge} 像素" if changed else ""
 
+    def no_rules(self) -> str:
+        if not self.learned["rules"]:
+            return ""
+        self.rules = False
+        self.system = self.build_system()
+        return "省略從評價整理的經驗"
+
     def lean_rules(self) -> str:
         if self.lean:
             return ""
@@ -219,7 +247,7 @@ def run(ctx: Any, spec: Spec, *, retries: int, previous: str = "") -> dict[str, 
     """`{text, errors, warnings, tries, raw}` of the best version."""
     for attempt in range(2):
         request = Request(ctx, spec, previous)
-        ctx.used(spec, request.sections, request.degraded)
+        ctx.used(spec, request.sections, request.degraded, request.learned)
         try:
             return _loop(ctx, spec, request, retries)
         except Overflow:
@@ -234,7 +262,7 @@ def _loop(ctx: Any, spec: Spec, request: Request, retries: int) -> dict[str, Any
     best: dict[str, Any] | None = None
     before: set[tuple[str, str]] | None = None
     tries = repairs = 0
-    longer = False
+    longer = asked = False
     while True:
         answer = ctx.chat("W", messages, temperature=0.2 if repairs else HOT.get(spec.profile, 0.3), max_tokens=max_tokens, unit=spec.unit)
         tries += 1
@@ -247,12 +275,18 @@ def _loop(ctx: Any, spec: Spec, request: Request, retries: int) -> dict[str, Any
         found = check(answer["text"], spec)
         if best is None or score(found) < score(best):
             best = {**found, "raw": answer["text"][-20000:]}
-        problems = {(e["code"], e["text"]) for e in found["errors"]}
+        # English sentences in a Chinese prompt do no harm to the render, so they get one repair and never fail it
+        mixed = [] if asked or retries < 1 else [w for w in found["warnings"] if w["code"] == "S14"]
+        asked = asked or bool(mixed)
+        problems = {(e["code"], e["text"]) for e in (*found["errors"], *mixed)}
         if not problems or problems == before or repairs >= retries:
             break
         before = problems
         repairs += 1
-        listed = "\n".join(f"{i}. {to_hans(e['text'])}" for i, e in enumerate(found["errors"][:12], 1))
+        listed = "\n".join(f"{i}. {to_hans(e['text'])}" for i, e in enumerate((found["errors"] + mixed)[:12], 1))
+        if mixed:
+            listed += "\n所有英文句子都改成简体中文，包括 subject_definitions、summary 和 retention_analysis；标签和关系标记不变。" \
+                + (_CHINESE if spec.profile not in ("frames",) else "")
         messages = [*base, {"role": "assistant", "parts": [re.sub(r"<think>.*?</think>", "", answer["text"], flags=re.S).strip() or "（空）"]},
                     {"role": "user", "parts": [f"检查没有通过：\n{listed}\n只改这些地方，其他内容保持不变，重新输出完整提示词。"]}]
     return {**best, "tries": tries}

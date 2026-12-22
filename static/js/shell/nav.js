@@ -17,7 +17,7 @@ export const NAV = [
     { path: "md", icon: "md", label: "md" }, { path: "packs", icon: "pack", label: "packs" }] },
   { sec: "records", items: [
     { path: "jobs", icon: "queue", label: "jobs" }, { path: "history", icon: "history", label: "history" },
-    { path: "library", icon: "media", label: "library" }] },
+    { path: "library", icon: "media", label: "library" }, { path: "experience", icon: "learn", label: "experience" }] },
   { sec: "system", items: [
     { path: "models", icon: "model", label: "models" }, { path: "engine", icon: "engine", label: "engine" },
     { path: "settings", icon: "settings", label: "settings" }, { path: "about", icon: "about", label: "about" }] },

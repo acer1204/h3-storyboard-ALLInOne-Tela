@@ -477,7 +477,7 @@ def clean_shot(raw: dict[str, Any], number: int) -> tuple[dict[str, Any], list[s
     shot["transition"] = join or ""
     pair = _frames(raw.get("continuation_frames"))
     if pair is None:
-        problems.append("接續影格數不正確")
+        problems.append("接續幀數不正確")
     elif pair:
         shot["continuation_frames"] = pair
     shot["_length"] = length
@@ -553,13 +553,15 @@ class _Media:
         return media, problems
 
 
-def build_shots(raw: Any, media: _Media) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
-    """(Pack.shots, errors) from the page's or the browser's raw shots."""
+def build_shots(raw: Any, media: _Media) -> dict[str, Any]:
+    """`{shots, errors, _lost}` from the page's or the browser's raw shots.
+
+    `_lost` = the errors about values that `clean_shot` could not keep. The plugin does not get to see those."""
     if not isinstance(raw, list) or not raw:
         raise invalid("製作包裡沒有讀到任何分鏡")
     if len(raw) > MAX_SHOTS:
         raise invalid(f"分鏡太多（{len(raw)}），上限 {MAX_SHOTS}")
-    shots, errors = [], []
+    shots, errors, lost = [], [], []
     seen: set[str] = set()
     for number, entry in enumerate(raw, 1):
         if not isinstance(entry, dict):
@@ -574,8 +576,9 @@ def build_shots(raw: Any, media: _Media) -> tuple[list[dict[str, Any]], list[dic
         shot["declared"] = "seconds" in shot
         shot["seconds"] = length
         errors += [{"id": shot["id"], "text": text} for text in problems + missing]
+        lost += [{"id": shot["id"], "text": text} for text in problems]
         shots.append(shot)
-    return shots, errors
+    return {"shots": shots, "errors": errors, "_lost": lost}
 
 
 def _outgoing(shot: dict[str, Any]) -> dict[str, Any]:
@@ -648,6 +651,20 @@ class Packs:
 
     def _open(self, doc: dict[str, Any]) -> Source:
         return Source(self._path(doc), doc["kind"])
+
+    def user(self, pack_id: str) -> str:
+        """Id of the job that ran this pack last, "" = none that we know of. It may be deleted from the history."""
+        try:
+            return self._doc(pack_id).get("_user") or ""
+        except ApiError:
+            return ""
+
+    def used_by(self, pack_id: str, job_id: str) -> None:
+        with self._lock:
+            doc = self._doc(pack_id)
+            if doc.get("_user") != job_id:
+                doc["_user"] = job_id
+                self._save(doc)
 
     # -- import
 
@@ -728,9 +745,9 @@ class Packs:
         raw, project, assets = read_page(html)
         doc["package_id"], doc["prepared"] = "", None
         if not raw:
-            doc.update(needs_browser=True, shots=[], errors=[])
+            doc.update(needs_browser=True, shots=[], errors=[], _lost=[])
             return
-        doc["shots"], doc["errors"] = build_shots(raw, _Media(files.files, doc["_page"], assets))
+        doc.update(build_shots(raw, _Media(files.files, doc["_page"], assets)))
         doc["needs_browser"] = False
         self._film_values(doc, project.get("aspect_ratio"))
 
@@ -750,10 +767,10 @@ class Packs:
             raise ApiError(409, "wrong_state", "這個製作包的分鏡已經讀好了")
         files = self._open(doc)
         assets = read_page(files.text(doc["_page"]))[2]
-        found, errors = build_shots(shots, _Media(files.files, doc["_page"], assets))
+        found = build_shots(shots, _Media(files.files, doc["_page"], assets))
         with self._lock:
             doc = self._doc(pack_id)
-            doc.update(shots=found, errors=errors, prepared=None, needs_browser=False)
+            doc.update(found, prepared=None, needs_browser=False)
             self._film_values(doc, ratio)
             self._save(doc)
         self._changed(pack_id)
@@ -885,6 +902,11 @@ class Packs:
                            else "ComfyUI 的回答不正確")
         return answer
 
+    def _edited(self, doc: dict[str, Any]) -> bool:
+        """True when the page of a pack folder is not the one its shots were read from."""
+        html = self._open(doc).text(doc["_page"])
+        return hashlib.sha256(html.encode("utf-8", "surrogatepass")).hexdigest() != doc["_html"]
+
     def _inspect(self, doc: dict[str, Any]) -> dict[str, Any]:
         """Lets the plugin read the pack; reads the shots again if the page has changed since the import."""
         files = self._open(doc)
@@ -920,7 +942,7 @@ class Packs:
         if doc["needs_browser"] or not doc["shots"]:
             raise invalid("這個製作包還沒讀出分鏡：請先在製作包頁面開啟它")
         forced = set(int(n) for n in cut)
-        fresh = not doc["package_id"]
+        fresh = not doc["package_id"] or doc["kind"] == "folder" and self._edited(doc)
         if fresh:
             doc = self._inspect(doc)
         while True:
@@ -938,6 +960,8 @@ class Packs:
             if not errors or fresh:
                 break
             doc, fresh = self._inspect(doc), True                     # its cache may have been cleaned: once more
+        lost = doc.get("_lost") or []
+        errors = lost + [e for e in errors if e["id"] not in {known["id"] for known in lost}]
         with self._lock:
             now = self._doc(pack_id)
             now.update(package_id=doc["package_id"], errors=errors, prepared=None if errors else {

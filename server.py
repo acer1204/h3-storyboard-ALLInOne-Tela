@@ -16,8 +16,9 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-from h3tela import NAME, VERSION
+from h3tela import NAME, REPO, VERSION
 from h3tela.app import create_app
+from h3tela.config import Config
 from h3tela.errors import ApiError
 from h3tela.security import is_loopback
 
@@ -71,7 +72,7 @@ def main(argv: list[str] | None = None) -> int:
         say(f"無法啟動：{error.message}")
         return 1
     except SystemExit:
-        port = args.port or 9995
+        port = Config.load(args.config or REPO / "config.json", overrides).port
         if args.open and already_running(port):
             say("已經在執行，為你開啟網頁。")
             webbrowser.open(f"http://127.0.0.1:{port}/")

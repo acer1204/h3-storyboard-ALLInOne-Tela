@@ -5,7 +5,7 @@ import { toast, ask, menu } from "../core/ui.js";
 import { mountEditor } from "../prompt/editor.js";
 import { withOwnSound } from "../prompt/bits.js";
 import { E, put, btn, badge, fld, select, seg, tick, toggle, input, clock, parseClock, scope, clone, same, hint, thumb, cardList, cardLabel, errText, findingList, keepFocus } from "./util.js";
-import { getPlan, onPlan, commit, setEdit, promptOf, isEdited, foldEdits, WS } from "./plan.js";
+import { getPlan, onPlan, onSettle, commit, setEdit, promptOf, isEdited, foldEdits, WS } from "./plan.js";
 import * as doc from "./doc.js";
 
 const WAIT = 700;
@@ -54,7 +54,7 @@ export function mountBlockEditor(el, { onSelect, onBack }) {
     if (!dirty || !work) return;
     dirty = false;
     try { await commit(work.header, work.blocks); }
-    catch (e) { toast(errText(e), { kind: "error" }); }
+    catch (e) { toast(errText(e), { kind: "error" }); return false; }
   }
   /** Structure change: write now and show block `then`. */
   async function structure(list, then) {
@@ -275,6 +275,7 @@ export function mountBlockEditor(el, { onSelect, onBack }) {
   }
 
   s.listen(window, "pagehide", () => { flushPrompt(); save(); });
+  s.add(onSettle(() => { flushPrompt(); return save(); }));
   sync();
   return { show, current: () => n, unmount() { flushPrompt(); save(); s.end(); if (editor) editor.unmount(); editor = null; el.replaceChildren(); } };
 }
@@ -359,7 +360,7 @@ export function mountHeaderEditor(el) {
     clearTimeout(timer);
     if (!dirty || !work || !getPlan().plan) return;
     dirty = false;
-    try { await commit(work.header, getPlan().plan.doc.blocks, { title: work.title }); } catch (e) { toast(errText(e), { kind: "error" }); }
+    try { await commit(work.header, getPlan().plan.doc.blocks, { title: work.title }); } catch (e) { toast(errText(e), { kind: "error" }); return false; }
   }
   function draw() {
     const p = getPlan().plan;
@@ -374,7 +375,7 @@ export function mountHeaderEditor(el) {
     put(other, h.other && h.other.length ? [hint(t("films.head.other")), E("pre", { class: "fm-pre", text: h.other.join("\n") })] : null);
     fold.disabled = !Object.keys(draft.get(WS).form.md.edits || {}).length;
   }
-  s.add(onPlan(draw)); s.add(draft.on(WS, draw));
+  s.add(onPlan(draw)); s.add(draft.on(WS, draw)); s.add(onSettle(save));
   draw();
   return { unmount() { save(); s.end(); el.replaceChildren(); } };
 }
@@ -391,7 +392,7 @@ export function mountRaw(el) {
   function draw() {
     const p = getPlan().plan;
     if (document.activeElement !== box && box.value !== draft.get(WS).form.md.text) box.value = draft.get(WS).form.md.text;
-    put(errs, p ? findingList([...p.doc.errors.map((x) => ({ ...x, level: "error" })), ...p.doc.warnings.map((x) => ({ ...x, level: "warn" }))], (f) => line(f.line)) : null);
+    put(errs, p ? findingList([...p.doc.errors.filter((x) => !doc.isUnwritten(p.doc, x.block, x.line)).map((x) => ({ ...x, level: "error" })), ...p.doc.warnings.map((x) => ({ ...x, level: "warn" }))], (f) => line(f.line)) : null);
   }
   function line(no) {
     if (!no) return;
@@ -401,7 +402,8 @@ export function mountRaw(el) {
     box.scrollTop = Math.max(0, y - 80);
   }
   box.addEventListener("blur", save);
-  s.add(onPlan(draw)); s.add(draft.on(WS, (d, o) => { if (o !== "films-raw") draw(); }));
+  s.listen(window, "pagehide", save);
+  s.add(onSettle(save)); s.add(onPlan(draw)); s.add(draft.on(WS, (d, o) => { if (o !== "films-raw") draw(); }));
   draw();
   return { unmount() { if (timer) save(); s.end(); el.replaceChildren(); } };
 }

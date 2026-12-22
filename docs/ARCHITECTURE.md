@@ -43,6 +43,7 @@ Files marked (stub) exist already and are frozen: change only after an integrati
 | `h3tela/tasks.py` `trash.py` `assets.py` `media.py` `ff.py` `video.py` `join.py` `cleanup.py` `refmod.py` `api_media.py` | B4 | background tasks, files, video tools, RefMod 製作 |
 | `skills/skillmap.json` | B5 | extend with `profiles`, `patches`, `calls`, `choices` |
 | `h3tela/prompts/engine.py` `registry.py` `llm.py` `budget.py` `facts.py` `writer.py` `single.py` `readcard.py` `validate.py` `windows_text.py` `stamp.py` `hans.py`, `h3tela/data/t2s.txt`, `h3tela/api_prompt.py` | B5 | prompt engine |
+| `h3tela/experience.py` `api_experience.py`, `static/js/views/experience.js`, `static/js/i18n/experience.js` | B5, F5 | 模型經驗 (8.10) |
 | `h3tela/md.py` `packs.py` `api_films.py`, `h3tela/films/__init__.py` `story.py` `replace.py` `mdfilm.py` | B6 | md grammar, packs, film pipelines |
 | `tests/**` except the stub | B7 | fakes and tests; also `tests/README.md` |
 | `static/index.html`, `static/favicon.svg`, `static/css/app.css`, `static/js/main.js`, `static/js/core/*.js`, `static/js/i18n/shell.js` | F1 | shell |
@@ -72,6 +73,7 @@ One process, started by `python server.py [--bind A] [--port N] [--config F] [--
 | `jobs` | B3 | render queue, one job at a time |
 | `prompts` | B5 | LLM jobs, one call at a time |
 | `tasks-1`, `tasks-2` | B4 | ffmpeg tasks (joins, cuts) |
+| `experience` | B5 | reads changed ratings and lets the LLM condense them (8.10) |
 | `items` | B1 | results of prompt jobs into 生成清單 and the automatic batches (8.6); the bus callback only queues the id |
 | `live` | B3 | fetches the preview mp4 (8.4); one slot, the newest file wins, 404 ignored; created, started and stopped by the `jobs` service |
 
@@ -87,7 +89,7 @@ Logging: `Log()` starts without a folder and keeps lines in memory; `Store.__ini
 
 ### 3.3 Limits and time budgets
 
-JSON body 8 MiB (413 `too_large`), asset upload `max_upload_mb`, prefix check before reading. Every handler consumes or closes its body. Before an upload is read and before a join or copy into `store/` starts, `ensure_space` (7.1) must find `min_free_gb` left after the expected size, else 507 `disk_full`.
+JSON body 8 MiB (413 `too_large`), at most 100 levels deep and no number beyond a float (400 `bad_json`), asset upload `max_upload_mb`, prefix check before reading. Every handler consumes or closes its body. Before an upload is read and before a join or copy into `store/` starts, `ensure_space` (7.1) must find `min_free_gb` left after the expected size, else 507 `disk_full`.
 
 | Kind | Server limit | Page limit |
 |---|---|---|
@@ -110,6 +112,7 @@ data/
   lock                         single instance lock (msvcrt.locking / fcntl)
   client_id                    persistent random ws client id
   settings.json                4.9
+  experience.json, experience_notes.json    8.10
   drafts/<ws>.json             {"rev":int,"ts":ms,"draft":Draft}
   items/<id>.json              4.8
   jobs/<uuid>.json             4.6   (queue and history are the same documents)
@@ -249,7 +252,7 @@ Job = {
  "error":null|{"code":"oom","title":"","advice":"","raw":"","block":null},
  "reused_from":"","cancel":false,
  "item":"","prompt":null|{"job":"","profile":"","skill":"","version":""},
- "in_queue":true,"fav":false,"rating":"|up|down","tags":[],"note":"",
+ "in_queue":true,"fav":false,"rating":0,"tags":[],"note":"",
  "app_version":"","plugin_version":"","loaded_model":false,
  "seed_next":int|null,"plan":{"whole":false,"total":0,"picks":[],"blocks":[],"hold":0.0,"md_key":""}
 }
@@ -264,6 +267,8 @@ Progress = {"block":null,"state":"prepare|detect|depth|assets|render|save|loadin
             "sub":0.4|null,"overall":0.31,"step":1,"steps":3,"since":ms,"eta_s":120|null,
             "preview":{"tick":0,"state":"none|wait|live|unsupported","kind":"|linear|clear","step":0,"steps":0},"white":FileRef|null}
 ```
+
+`note` (optional) is a sentence for the user about this result, e.g. that the source sound could not be added.
 - `seed_next` for `inc`/`dec` is returned by the submit route; the page writes it into the draft. For `fixed` and `random` it is null and the draft stays as it is.
 - `plan` = the blocks and picks as they were at submit; the runner reads only this, never the draft again.
 - `block` may be the string `"1–4"` in whole mode. `next` = block to resume, null = nothing left.
@@ -436,7 +441,7 @@ Pack = {"id":"","name":"","created":ms,"kind":"zip|folder","source":"<absolute p
 | GET `/api/settings` | A | | `{rev,values}` |
 | PATCH `/api/settings` | A | `{base_rev,set:{},delete:[]}` | `{rev,values,rejected:[]}`; 409 only if a touched key changed after `base_rev` |
 | POST `/api/settings/reset` | A | `{confirm:"RESET"}` | `{rev,values}` |
-| GET `/api/drafts` | A | | `{drafts:{ws:{rev,ts,draft}}}`, all 8 workspaces |
+| GET `/api/drafts` | A | | `{drafts:{ws:{rev,ts,draft}}}`, all 8 workspaces. A draft without a main model gets the installed default of its mode (`catalog.default_checkpoint`), here, in PUT and at the check |
 | PUT `/api/drafts/{ws}` | A | `{base_rev,draft,client}`; `base_rev:null` = overwrite | `{rev,draft}` normalized; 409 |
 | POST `/api/drafts/{ws}/reset` | A | `{base_rev}` | `{rev,draft}` default or `param_default` |
 | POST `/api/drafts/{ws}/apply` | A | `{base_rev,prompt_job}` or `{base_rev,job}` | `{rev,draft,changes:[{field,label,from,to}],missing:["video:1"]}`. `{job}` sets `seed:{mode:"fixed",value:Job.seed}`, so the same graph comes out; if the recipe or 必載 of today expands to other rows than `sent.loras`, `changes` has an entry for it. `{prompt_job}`: same states as `GET /api/prompt/jobs/{id}/apply` |
@@ -492,16 +497,27 @@ Pack = {"id":"","name":"","created":ms,"kind":"zip|folder","source":"<absolute p
 | POST `/api/jobs/clear` | A | `{}` | `{ids}` hides all finished |
 | GET `/api/history?ws=&state=&fav=1&rating=&tag=&q=&group=&before=&limit=` | A | | `{rows:[JobRow + versions:int, group:""],more:bool}`, newest first, limit 60 (max 200). Without `group` each group appears once, as its newest job; `group=<id>` lists all its versions |
 | GET `/api/history/{id}` | A | | Job |
-| PATCH `/api/history/{id}` | A | `{fav,rating,tags,note,title}` any subset | JobRow |
+| PATCH `/api/history/{id}` | A | `{fav,rating,tags,note,title}` any subset; rating 0 (none) to 5 | JobRow |
 | POST `/api/history/delete` | A | `{ids,files:false}` | `{trash:["id"]}` |
 | POST `/api/history/clear` | L | `{confirm:"清空歷史"}` | `{trash}` |
 | POST `/api/history/match?name=&size=` | A | raw first MiB | `{ids:[…]}`; compares with `head` and `bytes` of results and of `Job.film` |
+
+`rating=` is a number, a range such as `4-5`, or `none`.
+
+**模型經驗 (B5)**, section 8.10
+
+| Route | Who | Body | Answer |
+|---|---|---|---|
+| GET `/api/experience` | A | | `{rev,use,auto,manual,manual_rev,rules:[{id,text,scope,jobs:[id]}],other:[""],count,updated,error,state:"idle\|waiting\|running",llm,limits}` |
+| PATCH `/api/experience` | A | `{use,auto,manual,manual_rev}` any subset; `manual_rev` belongs to `manual` | same; 409 `conflict` with `current` |
+| POST `/api/experience/update` | A | `{}` | same; condenses now |
+| POST `/api/experience/rules/{id}` | A | `{action:"delete\|mine",text:""}` | same |
 
 **Files and video (B4)**
 
 | | | | |
 |---|---|---|---|
-| POST `/api/assets?name=` | A | raw bytes, `Content-Length` needed | 201 Asset, 200 if known |
+| POST `/api/assets?name=` | A | raw bytes, `Content-Length` needed | 201 Asset, 200 if known. A clip stored turned (phone) is re-encoded upright, because the plugin ignores the turn; `id` stays the hash of the upload |
 | POST `/api/assets/from` | A | `{file:FileRef,name}` | Asset |
 | POST `/api/assets/frame` | A | `{file:FileRef,t:1.5\|"last"}` | Asset (png) |
 | GET `/api/assets?kind=&q=&before=&limit=` | A | | `{assets:[Asset + uses:int],more}`, last used first; `before` = `used` of the last row |
@@ -592,6 +608,7 @@ Pack = {"id":"","name":"","created":ms,"kind":"zip|folder","source":"<absolute p
 | `order` | `order` | `{order:[ids]}` | B3 |
 | `prompt_job` | id | PromptRow | B5 |
 | `prompt_gone` | id | `{id}` | B5 |
+| `experience` | `experience` | `{rev,state,updated,error}` | B5 |
 | `item` | item id | Item without `draft` + `ws` | B1 |
 | `item_gone` | item id | `{id,ws}` | B1 |
 | `draft` | ws | `{ws,rev,client}` | B1 |
@@ -694,6 +711,8 @@ def split_parts(prompt: str) -> list[str]; def join_parts(parts: list[str]) -> s
 def trim_text(trim: list[float]) -> str                      # "00:02:500-00:07:000" or ""
 def range_of(card: dict) -> tuple[float, float]              # real start and end in seconds
 # catalog.py
+app.catalog.default_checkpoint(mode) -> str                   # installed main model for a draft without one, "" = none fits; never Remake
+app.catalog.fill_model(draft) -> dict                         # puts it into a normalized draft, in place; a choice stays
 app.catalog.refresh() -> None                                # re-reads the plugin catalog and publishes `catalog`
 app.catalog.get() -> dict | None; app.catalog.models() -> dict; app.catalog.loras(fresh=False) -> list[dict]
 # loras.py
@@ -866,6 +885,10 @@ def from_cuts(app, draft: dict, cuts: list[float]) -> dict
 
 1. `forms.normalize`. 2. LoRA rows: `draft.loras` with `on`, then recipe, then must; the same file once, priority stack > recipe > must; strength 0 dropped. 3. Remake detection and effective preset (F018, F026, T4, T5, T32): with Remake send `preset:"remake"`, `follow:true`, `sampler/steps/cfg/shift_* ""`. 4. Cards that are sent: mode rules of C5, minus mask and ControlNet source, minus audio in Remake; `t2v` none, `fl` only first/last. A ControlNet source or mask card is still written to `studio_media`, but counts as not sent (T1). 5. Extras that do not belong to the mode are reset to their defaults (`refmods`, `inpaint`, `face`, `ref_size`, `compare` in frame modes); `refmods[].name` is filled. 6. `face_blur:"关"`, `face.mode` `off` or `white`. 7. Film: see 8.3. 8. `neg:""` when windowed (T31), `follow` kept, `seconds` kept, blanks as `""`. 9. Trigger words into every part or block body (also into `edits`); for packs they go through `packs.prepare(words=…)`, because the prompts live in the plugin's snapshot. 10. `studio_media`: slot numbers of C3; path `h3tela/<sha16>.<ext>` or `<output path> [output]`; `trim [0,0]` and `opts` null → `trim:""` without `opts`; otherwise video gets both `trim` and `opts` (`fps`, `size` default 24/720P, `skip`, `cap`). 11. Nodes `2`, `5`, `6` (only with rows), `7` (packs), literal values of C5; for packs the loader always gets `start:"手动设置"` and `shot_index:"<one shot>"` (8.3). 12. `hash` = sha256 of the sorted graph JSON without the job line; `profile` = everything that reloads tela (F019).
 
+**Canvas length with inpaint.** tela refuses a canvas shorter than the render (17k+5, rounded up). `graph._fit_canvas` reads the canvas a little past the chosen range, or shortens the render when the file ends (warn `canvas_short`), and sends `follow:false` with the exact length. Film blocks that would read past the end are blocked (`canvas_short`), and so is `@sound source` (`inpaint_sound`).
+
+**Source sound with inpaint.** The plugin sends tela the path of the canvas as `audio`, and tela's server only takes `forced`, `generate`, `none` (HTTP 400, seen live). So `graph.sent_audio` asks for `none`, and `chain.add_source_sound` puts the matching piece of video 1 on every finished result (picture copied, metadata kept). A film is then joined by us. Whole mode and packs use generated sound instead.
+
 ### 8.2 Checks (`preflight.run`)
 
 The page calls it 400 ms after the last change; `app.jobs.submit` runs it again and refuses.
@@ -874,9 +897,9 @@ Second run in `preparing` (nobody is there to answer): only `block` codes count,
 
 | Level | Codes |
 |---|---|
-| block | `comfy_offline` `engine_missing` `ffmpeg_missing` (only if ffmpeg is needed) `checkpoint_missing` `encoder_missing` `lora_missing` `preset_lora_missing` (`details {file,folder}`) `path_not_ascii` (T20) `prompt_empty` P `block_prompt_empty` P `video1_missing` `video1_reserved` `media_missing` `ratio_required` (multi without video, ratio auto; carries action `ratio` with the nearest ratio of picture 1) `first_missing` `last_missing` `remake_model_missing` `remake_edit_model` (Remake "edit" checkpoints need sigmas the plugin does not send) `remake_media_missing` `inpaint_mask_missing` `inpaint_mask_video1` `inpaint_canvas_missing` `inpaint_with_cn` `cn_file_missing` `cn_range` `cn_source_missing` `cn_windowed` `up_file_missing` `up_remake` `up_model_missing` `white_unavailable` `tag_not_sent` P (`details.tag`, per block) `md_invalid` `md_none_picked` `md_block_media` `md_passthrough` (whole mode, no video 1, over 20 s) `pack_missing` `pack_invalid` `prefix_invalid` `trim_invalid` `number_invalid` `file_gone` |
+| block | `comfy_offline` `engine_missing` `ffmpeg_missing` (only if ffmpeg is needed) `checkpoint_missing` `encoder_missing` `lora_missing` `preset_lora_missing` (`details {file,folder}`) `path_not_ascii` (T20) `prompt_empty` P `block_prompt_empty` P `video1_missing` `video1_reserved` `media_missing` `ratio_required` (multi without video, ratio auto; carries action `ratio` with the nearest ratio of picture 1) `first_missing` `last_missing` `remake_model_missing` `remake_edit_model` (Remake "edit" checkpoints need sigmas the plugin does not send) `remake_media_missing` `inpaint_mask_missing` `inpaint_mask_video1` `inpaint_canvas_missing` `canvas_short` `inpaint_sound` `inpaint_with_cn` `cn_file_missing` `cn_range` `cn_source_missing` `cn_windowed` `up_file_missing` `up_remake` `up_model_missing` `white_unavailable` `tag_not_sent` P (`details.tag`, per block) `md_invalid` `md_none_picked` `md_block_media` `md_passthrough` (whole mode, no video 1, over 20 s) `pack_missing` `pack_invalid` `prefix_invalid` `trim_invalid` `number_invalid` `file_gone` |
 | confirm | `long_pass` `same_graph` `window_parts` P `prompt_failed` P `path_unknown` (`details.name`; non-ASCII name whose file could not be located) |
-| warn | `family_mismatch` `preset_changed` `accel_mix` `audio_generated` `cfg_windows` `neg_inactive` `autofill_on` P `autofill_off` P `looks_unused` P `looks_env_dropped` P `same_person_cards` `cards_unsent` `tags_in_frame_mode` P `parts_one_window` P `reload` `memory` `size_high` `md_block_unused` `md_gap_included` `md_one_window` `md_union_pictures` `md_directive_ignored` `cn_video1` `face_skipped` `save_forced` `prompt_stale` P `weight_syntax` P `unverified_combo` `desc_missing_audio` `pack_cut_forced` (a picked shot asks for 接續 but its predecessor is not picked) |
+| warn | `family_mismatch` `preset_changed` `accel_mix` `audio_generated` `cfg_windows` `neg_inactive` `canvas_short` `autofill_on` P `autofill_off` P `looks_unused` P `looks_env_dropped` P `same_person_cards` `cards_unsent` `tags_in_frame_mode` P `parts_one_window` P `reload` `memory` `size_high` `md_block_unused` `md_gap_included` `md_one_window` `md_union_pictures` `md_directive_ignored` `cn_video1` `face_skipped` `save_forced` `prompt_stale` P `weight_syntax` P `unverified_combo` `desc_missing_audio` `pack_cut_forced` (a picked shot asks for 接續 but its predecessor is not picked) |
 
 - Length of a pass in an md block = the `17k+5` rounding of (`block_frames` + lead), lead = crossfade frames, at most the block's start frame, 0 with `@continue` or `@relay` (`numbers.pass_frames`). 10 s with a 12-frame crossfade is 260 frames, not 243. The same number decides `long_pass`, whether `@segment` applies (pass longer than its window) and `MdPlan.blocks[].frames`. `@passthrough` renders nothing and never counts.
 - `long_pass`: any pass over `max_frames`; in `md` the actions are `segment` and `keep`, for packs only `keep`. In the generate view: `trim10` (follow + video 1), `by_cuts` (ref mode + video 1), `windows`, `seconds10` (not following), `keep`. `keep` = add the code to `confirm`; it is stored in `job.confirm`. This replaces `allow_long` and also covers F041.
@@ -919,14 +942,14 @@ Second run in `preparing` (nobody is there to answer): only `block` codes count,
   - `end = round(range_end*24) - h`; `h` = crossfade frames of block b+1 if b+1 was the next block of the selection that b's run was sent with (`runs[].start/numbers`), else 0. The plugin holds these frames back and blends them into b+1.
   - `start = end - record.frames` (a crossfaded block starts early by its own lead, so do not use `range_start`).
   - `audio_range = [start/24 - hold, end/24 - hold]`, `hold` = the header's `@hold` rounded to frames, because `@range` counts from the held first frame; then add the card's trim start to both, and clip to the trimmed part. What lies before the trim start or behind the trim end is silence.
-- Own join: scales and pads to the size of the first generated block, 24 fps, H.264 `output.crf`, AAC 192k, silence for silent clips; pack shots are cut to `seconds` when `film.cut`. Stream copy only if codec, size and audio layout match and nothing is cut. Written as `.part`, then renamed. Output `<media_root>/H3StoryboardTela/<yyyymmdd_HHMMSS>_<name>.mp4`.
+- Own join: scales and pads to the size of the first generated block, 24 fps, H.264 `output.crf`, AAC 192k, silence for silent clips; pack shots are cut to `seconds` when `film.cut`. The pictures are copied without loss when codec, size and audio layout match and nothing is cut; the sound is always built new with exactly 2000 samples per frame, because copied AAC brings the padding of every clip along. An empty `.part` reserves the name, then the film is written to it and renamed. Output `<media_root>/H3StoryboardTela/<yyyymmdd_HHMMSS>_<name>.mp4`.
 - If the plugin's join is missing from the last record, start the own join.
 - 按鏡頭分段 (F047) = `md.from_cuts`: one block per shot with the same prompt and settings, pieces under 0.5 s merged, `film.join:"own"`. It is one md job, not many jobs **[differs]**.
 - **Resume of an md** (F111, T6, T7), same stored `md_text`. First `comfy.find(job id)` (8.4). Then read `<input_root>/feihou_h3_motion/<first 16 of md.fingerprint(md_text)>.state.json`. It is usable when `done` is false, `block` = `next` and `picks` = the list of the last run (`[]` for 顺序生成). It can be gone: the plugin prunes it after 48 h, `input` may have been cleaned.
   - usable: 顺序生成 `numbers:"<next>"` without `!`; 手动设置 the same list. The plugin continues in its old series.
   - not usable, or `input_root` unknown: 顺序生成 `numbers:"<next>"`; 手动设置 **only the picks without a result**, because the plugin would start the old list again at its first pick. The plugin makes a new series, so block `next` loses its tail frame or crossfade: if it has `@continue`, `@relay` or a crossfade, the resume route returns the warning.
 - **Packs run one prompt per shot, driven by B3, for all shots and for picks alike [differs]** from C5h and C9: loader `start:"手动设置"`, `shot_index:"<k>"`, the rest as in C5h. With a list of one shot the plugin queues no successor, and its progress file, which is keyed by the pack and not by our job, cannot make a new job start in the middle. After the record of shot k is stored, B3 submits the next pick. `next` = first pick without a result; resume = go on there.
-- Before the first shot of each start or resume B3 calls `packs.prepare(…, words, picks, cut)` and stores `sent.pack`; runs use this snapshot, not `Pack.prepared`, which another job may replace. All jobs on one pack share the plugin's folder with `tail_NNN.png`, so a 接續 shot whose predecessor is not picked must be 硬切 (`picks`), and also the next shot of a resume when another job ran the same pack since this job's last run (`cut`, plus a warning).
+- Before the first shot of each start or resume B3 calls `packs.prepare(…, words, picks, cut)` and stores `sent.pack`; runs use this snapshot, not `Pack.prepared`, which another job may replace. All jobs on one pack share the plugin's folder with `tail_NNN.png`, so a 接續 shot whose predecessor is not picked must be 硬切 (`picks`), and also the next shot of a resume when another job ran the same pack since this job's last run (`cut`, plus a warning). The pack document remembers the job that ran it last (`_user`), so this also holds when that job is deleted from the history.
 
 ### 8.4 Job life (B3)
 
@@ -941,6 +964,7 @@ Second run in `preparing` (nobody is there to answer): only `block` codes count,
 - Resume clears `cancel`, `error` and `ended`, raises `resumed`, sets `in_queue:true` and puts the job at the front of `order`.
 - ComfyUI unreachable: state stays, `wait:"comfy_offline"`.
 - **Restart of our server**: `submitting` and `running` jobs are looked up by their saved ids and `find`, never submitted twice. `preparing` without an open run → `queued`. `joining`, or `film.state` `wait` or `run` → delete the `.part` file and start the own join again. A pack job between two shots goes on with `next`. Tasks are not restored.
+- A job on its way into the trash is locked: every change, resume, join, save or second delete gets 409 `wrong_state`.
 - 載入模型中: progress state `loading`, only when the last plugin state is `prepare` or `assets`, no event for `loading_quiet_s`, and `/tela/status` says not running or not busy (T9).
 - Live preview: the event handler only hands the file name to thread `live`, which fetches it, keeps only the newest bytes in memory and raises `progress.preview.tick`; drop them at the end.
 - ETA (F147): median of the last 4 comparable jobs, else null.
@@ -972,6 +996,7 @@ ComfyUI is on this PC, so a ZIP is stored in `data/packs/` and `inspect {source:
 - Pipelines: `single` and `read_card` in B5, `story_film` and `replace_film` in B6 on the `Ctx` interface. Character Swap LoRA is only proposed (`lora_hint`, film `warnings`).
 - **Profile `swap.remake` is in v1.00** (sections of call "Remake", without `rm.bg`). Auto-pick chooses it in `replace` when the effective preset is `remake`. It always writes English (`ai.lang` is ignored, S14 = no Chinese, negative wording required, S5 also allows `reference` for pictures). The writer may emit time-tagged expression lines `[mm:ss.xx-mm:ss.xx]`; `windows_text.split_timed(text, windows) -> list[str]` turns them into one part per window by the rule of `skills-motion.md` 4.1 and removes the tags, then S10 is checked. Longer than one window: window 192/39, `window.on:true`, one part per window; for one window the tags are only removed. In `multi` with a Remake model the plan route answers `mode_hint` 改用人物替換模式 and the profile is locked, because `transfer.remake` is later.
 - Remake prompts are English, so with `prefs.translate` they get `zh_hant` as above.
+- A speaker who is not the main person of the shot is reported in the shot table (B4); the validator has no check of its own for it.
 - Story without any picture: mode `t2v`, profile `frames`, all joins 硬切.
 
 ### 8.9 RefMod 製作 (feature F214; B4, button in F2's RefMod section, local clients only)
@@ -984,6 +1009,14 @@ Bakes one picture card into a RefMod with the engine's command line. `refmod.mak
 5. Move the result to the target without replacing, refresh the catalog, finish the task. The page then offers to add it to `form.refmods`.
 
 ---
+
+### 8.10 模型經驗 (`experience.py`)
+- `data/experience.json` keeps two separate parts: `manual` (typed by the user, only changed by PATCH and by "mine") and `rules` (rebuilt from the newest 60 ratings; ratings with a note go first). `banned` holds deleted and moved rules; the same wording never comes back.
+- `data/experience_notes.json` keeps a copy of the ratings (newest 500). Deleting a history entry copies its rating first (`remember`), so rules do not disappear; taking a rating back removes it.
+- A change is noticed through `job` events and a digest of the ratings that have a note. `experience_s` after the last changed rating the LLM condenses once, under `gate.llm`. A rating without a note costs no call. A failure keeps the old rules and the digest, so only a new rating or the button tries again.
+- Without an LLM the ratings wait; they are condensed after one is set up. With `auto:false` they are recorded, and condensed only by the button.
+- A rule needs a source with a note, has a scope (`all`, a mode, `film`), and may not contain tags or section names.
+- `block(ws)` gives the section "使用经验". It stands after the skill and before OUTPUT, so the format wins. The writer drops the rules, never `manual`, when the context is too small. Empty or `use:false` gives exactly the prompt of the skills. The story film adds it to calls A and B, where nothing is dropped.
 
 ## 9. JavaScript interfaces
 

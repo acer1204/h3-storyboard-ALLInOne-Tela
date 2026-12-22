@@ -11,7 +11,7 @@ from . import budget
 from .facts import FPS, Facts
 from .hans import to_hans
 
-FORMAT = 2                  # raise it when the question changes: old answers are not used any more
+FORMAT = 3                  # raise it when the question changes: old answers are not used any more
 CLIP = 80                   # longest value of a 人物／環境 field
 
 _S: dict[str, Any] = {"type": "string"}
@@ -45,6 +45,7 @@ _CARD_RULES = """你是看图员，由程序调用。只描述图片里看得到
 kind: 全身或半身人物 = full_body；只有脸或头部的特写 = face；同一个人多个角度的拼图 = sheet；没有主要人物的地点 = scene；单一物品 = object；其他 = other。
 who 从这些里选最接近的：女人、男人、女孩、男孩、猫、狗、机器人；其他生物或角色写它是什么。没有人物或角色就留空。
 hair 只写发型，发色写在 hair_colour。side 是画面里的左侧或右侧。panels 只在 kind=sheet 时填，写每一栏的位置和角度。
+other 只写身体上其他看得见的特征，例如胡须、纹身、尾巴、翅膀。光球、闪电、火星、烟雾、光环、漂浮物和文字是画面特效，不是人物的一部分，任何栏位都不写。
 backdrop 写人物图的背景。scene 只在看得出地点时填。
 只输出一个 JSON 对象，字段依照：kind, panels[{where,view}], who, hair, hair_colour, hair_ornament, face{eyes,brows,nose,mouth,shape,skin}, top, bottom, shoes, accessories[{item,side,how_worn}], other, style, backdrop, scene{place,time,weather,objects[],light,mood}。"""
 

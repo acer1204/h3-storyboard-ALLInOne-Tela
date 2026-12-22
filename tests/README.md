@@ -1,6 +1,7 @@
 # Tests
 
 Python 3.11 and `ffmpeg`/`ffprobe` in PATH are enough. No packages, no ComfyUI, no language model, no GPU.
+`test_page` also uses Chrome, Chromium or Edge (headless, no network) and is skipped without one.
 
 ```
 python -m unittest discover -s tests -t .   # everything, in several processes (under a minute)
@@ -45,7 +46,9 @@ or an interrupt without id ends in `fake.violations`, and every test that uses i
 | `test_numbers` `test_forms` `test_md` `test_graph` `test_preflight` | pure rules: windows, sizes, drafts, md grammar, every graph, every check |
 | `test_jobs` `test_chain` `test_cancel_restart` | a job from the click to the history, films, packs, sound, resume, cancel and restart in every state |
 | `test_media` | uploads, ranges, thumbs, cuts, joins, trash, cleanup with real junctions, full disk |
-| `test_prompt` `test_items` `test_films` | skills, validator, prompt jobs, the batch list, story and replacement films |
+| `test_prompt` `test_prompt_review` `test_real_answers` `test_items` `test_films` | skills, validator, prompt jobs, answers as real models write them, the batch list, story and replacement films |
+| `test_experience` | 模型經驗: ratings, condensing, what the prompt writer gets |
+| `test_page` | the page in a real browser: what is typed is what is sent, layout, touch sizes |
 | `test_security` `test_core_api` `test_engine_api` `test_base_layer` | who may call what, private data, config, settings, drafts, events |
 | `test_static` `test_complete` | the page's texts, imports and exports; that no file, module or route of the contract is missing |
 | `test_integration` | paths across several services: RefMod with a stand-in engine, assets with their history, cancel, restart and resume, limits |

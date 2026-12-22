@@ -109,17 +109,28 @@ _KIND = "|".join(sorted(_KINDS, key=len, reverse=True))
 _LOOSE = re.compile(rf"<\s*({_KIND})\s*[_#:]?\s*(\d+)\s*>|@\s*({_KIND})\s*(\d+)|[\[［【]\s*({_KIND})\s*(\d+)\s*[\]］】]", re.I)
 _BARE = re.compile(r"(?<![<\w])(Subject|Picture|Video|Audio) (\d+)(?![>\w])")
 _SHOT = re.compile(r"\[Shot (\d+)\]")
-_SHOT_ANY = re.compile(r"[\[【［]\s*(?:shot|镜头|分镜)\s*(\d+)\s*[\]】］]", re.I)
+_SHOT_ANY = re.compile(r"[\[【［]\s*(?:shot|镜头|分镜)\s*(\d+)\s*[\]】］]|^[ \t]*(?:shot|镜头|分镜)\s*(\d+)\s*[:：][ \t]*", re.I | re.M)
 _CLOCK = r"(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?"
-_HEAD_TIME = re.compile(rf"\s*[,，、:：]?\s*(?:At|在|于)?\s*[(（]?{_CLOCK}[)）]?\s*(?:秒|处|时)?\s*[,，、:：]?[ \t]*", re.I)
-_HEAD_SEC = re.compile(r"\s*[,，、:：]?\s*(?:At|在|于)\s*(\d+(?:\.\d+)?)\s*(?:seconds?\b|s\b|秒)\s*[,，、:：]?[ \t]*", re.I)
+# the time after [Shot N]; of a range "00:02-00:05" the start counts
+_HEAD_TIME = re.compile(rf"\s*[,，、:：]?\s*(?:At|在|于)?\s*[(（\[［【]?\s*(?:At\s+)?{_CLOCK}"
+                        r"(?:\s*[-–—~至到]+\s*\d{1,2}:\d{2}(?:[.:]\d{1,3})?)?\s*[)）\]］】]?\s*(?:秒|处|时)?\s*[-–—,，、:：]?[ \t]*", re.I)
+_HEAD_SEC = re.compile(r"\s*[,，、:：]?\s*(?:(?:At|在|于)\s*(\d+(?:\.\d+)?)\s*(?:seconds?\b|s\b|秒)\s*[,，、:：]?"
+                       r"|[(（\[［【]?\s*(\d+(?:\.\d+)?)\s*(?:s|秒)?\s*[-–—~至到]\s*\d+(?:\.\d+)?\s*(?:seconds?|s|秒)\s*[)）\]］】,，:：])"
+                       r"\s*[,，、:：]?[ \t]*", re.I)
 _AT = re.compile(rf"\bAt {_CLOCK}\s*[,，]?\s*", re.I)
 _RANGE = re.compile(rf"[\[［【(（]\s*{_CLOCK}\s*[-–—~至到]+\s*{_CLOCK}\s*[\]］】)）]")
 _TIMED = re.compile(r"^\[(\d{2}):(\d{2}\.\d{2,3})-(\d{2}):(\d{2}\.\d{2,3})\]\s*")
-_LOOSE_TIME = re.compile(r"\b\d{1,2}:\d{2}[.:]\d{2,3}\b|第\s*\d+(?:\.\d+)?\s*秒|\d+(?:\.\d+)?\s*[-–—~至到]\s*\d+(?:\.\d+)?\s*秒")
-_RETAIN = re.compile(r"^(<(Subject|Picture|Video|Audio) (\d+)>)\s*([(（][^)）\n]*[)）])?\s*[:：]\s*"
+_LOOSE_TIME = re.compile(r"(?<!\d)\d{1,2}:\d{2}[.:]\d{2,3}(?!\d)|(?<![\d:])00:\d{2}(?!\d)|第\s*\d+(?:\.\d+)?\s*秒"
+                         r"|\d+(?:\.\d+)?\s*(?:s|秒)?\s*[-–—~至到]\s*\d+(?:\.\d+)?\s*(?:秒|s\b)")
+_RETAIN = re.compile(r"^(<(Subject|Picture|Video|Audio) (\d+)>)\s*([(（][^)）\n]*[)）])?\s*"
+                     # models often write "<Subject 1> fully_preserved - …": without a colon only a known marker counts
+                     r"(?:[:：]\s*|[-–—=]*\s*(?=(?:fully|partially|attribute|weak)[_\- ]|(?:fully_|partially_)|完全|部分|属性迁移|弱参考))"
                      r"((?i:(?:fully|partially)[_\- ]?(?:preserved|copy|copied)|attribute[_\- ]?transfer|weak[_\- ]?reference)"
-                     r"|[A-Za-z_]+|完全保留|部分保留|属性迁移|弱参考|完全复制|部分复制|参考)\s*(?:[-–—:：,，]+\s*|(?=\n|$))")
+                     r"|[A-Za-z_]+|完全保留|部分保留|属性迁移|弱参考|完全复制|部分复制|参考)\s*(?:[-–—:：,，]+\s*|(?=\n|$)"
+                     # a legal marker is clear without a separator too
+                     r"|(?i:(?<=[_ \-]preserved)|(?<=[_ \-]copy)|(?<=[_ \-]transfer)|(?<=[_ \-:：]reference))(?=[\s(（\u3400-\u9fff]))")
+_ONE_LINE = re.compile(r"(?<=[。；;.!！])[ \t]*(?=<(?:Subject|Picture|Video|Audio) \d+>\s*(?:[(（][^)）\n]*[)）])?\s*"
+                       r"(?:[:：=]|是|为|is\b|refers to\b|(?:fully|partially|attribute|weak)[_\- ]))")
 _MARKERS_ZH = {"完全保留": "fully_preserved", "部分保留": "partially_preserved", "属性迁移": "attribute_transfer",
                "弱参考": "weak_reference", "完全复制": "fully_copy", "部分复制": "partially_copy", "参考": "reference"}
 _SX = re.compile(r"[(（]\s*(S\d+(?:\s*[,，、]\s*S\d+)*)\s*[)）]")
@@ -133,7 +144,7 @@ _KEY = "\x01%d\x01"                 # stands for a <d> block while the rest is c
 
 def _heads(names: tuple[str, ...]) -> re.Pattern[str]:
     either = "|".join(n.replace("_", r"[_ ]") for n in names)
-    return re.compile(rf"^[ \t]*(?:[#>*\-]+[ \t]*)*({either})[ \t]*[*`]*[ \t]*(?:[:：][ \t]*[*`]*[ \t]*|$)", re.I | re.M)
+    return re.compile(rf"^[ \t]*(?:(?:[#>*\-]+|\d+[.、)])[ \t]*)*({either})[ \t]*[*`]*[ \t]*(?:[:：][ \t]*[*`]*[ \t]*|$)", re.I | re.M)
 
 
 _HEADS = {SIX: _heads(SIX), THREE: _heads(THREE)}
@@ -179,6 +190,15 @@ def field_of(text: str, name: str) -> str:
 
 def _ms(minutes: str, seconds: str, rest: str | None) -> int:
     return int(minutes) * 60000 + int(seconds) * 1000 + int(((rest or "") + "000")[:3])
+
+
+def head_time(text: str) -> tuple[int, int] | None:
+    """(milliseconds, length) of the time that a text begins with, as after `[Shot N]`; of a range the start counts."""
+    m = _HEAD_TIME.match(text)
+    if m:
+        return _ms(*m.groups()), m.end()
+    m = _HEAD_SEC.match(text)
+    return (round(float(m.group(1) or m.group(2)) * 1000), m.end()) if m else None
 
 
 def _clock(ms: int) -> str:
@@ -312,7 +332,7 @@ class _Run:
         self.each(tags, "標籤寫法已統一")
         if len(self.names) == 6:
             self.each(lambda t: _BARE.sub(r"<\1 \2>", t), "標籤寫法已統一")
-        self.each(lambda t: _SHOT_ANY.sub(lambda m: f"[Shot {int(m.group(1))}]", t), "鏡頭標記已統一")
+        self.each(lambda t: _SHOT_ANY.sub(lambda m: f"[Shot {int(m.group(1) or m.group(2))}]" + (" " if m.group(2) else ""), t), "鏡頭標記已統一")
         self.each(lambda t: re.sub(r"^[ \t]*(?:[-*•]|\d+[.、)])[ \t]+(?=<)", "", t, flags=re.M), "去掉行首符號")
         self.each(lambda t: re.sub(r"^[ \t]*#+[ \t]*", "", t, flags=re.M), "去掉 Markdown 符號")
         self.each(lambda t: re.sub(r"^[ \t]*(?:@[A-Za-z_]+\b[^\n]*|={5,}[^\n]*|\|\|[ \t]*)(?:\n|$)", "", t, flags=re.M).strip(),
@@ -324,6 +344,8 @@ class _Run:
 
     def ranges(self, text: str) -> str:
         """[mm:ss-mm:ss] at the start of a line: one spelling when allowed, else removed."""
+        if self.spec.timed:
+            text = re.sub(rf"(\[Shot \d+\])[ \t]*(?={_RANGE.pattern})", r"\1\n", text)
         out = []
         for line in text.split("\n"):
             m = _RANGE.match(line.strip())
@@ -344,17 +366,16 @@ class _Run:
         if not re.search(r"^\[Shot \d+\]", body, re.M) and spec.shots in (None, 1) and not _SHOT.search(body):
             body = "[Shot 1] " + body
             self.note("已補上 [Shot 1]")
+        body = re.sub(rf"^(\[Shot \d+\])\s*\n\s*(?=[(（]?(?:At\s+)?{_CLOCK})", r"\1 ", body, flags=re.M)
         lines, times = [], False
         for line in body.split("\n"):
             m = _SHOT.match(line.lstrip())
             if m:
                 line = line.lstrip()
                 number, rest = int(m.group(1)), line[m.end():]
-                t = _HEAD_TIME.match(rest)
-                s = None if t else _HEAD_SEC.match(rest)
-                ms = _ms(*t.groups()) if t else round(float(s.group(1)) * 1000) if s else -1
-                if ms >= 0:
-                    rest = rest[(t or s).end():]        # type: ignore[union-attr]
+                time = head_time(rest)
+                if time:
+                    ms, rest = time[0], rest[time[1]:]
                     if number == 1 or spec.time_rule == "none":
                         times = True
                         line = f"[Shot {number}] {rest}"
@@ -374,6 +395,14 @@ class _Run:
     def relations(self) -> None:
         """Markers of retention_analysis and the task type of summary."""
         spec = self.spec
+        for name in ("subject_definitions", "retention_analysis"):      # the skill's own template writes them on one line
+            whole = self.body(name)
+            # in retention_analysis only a new relation starts a line: "<Subject 1> 是…" may go on with the explanation
+            apart = _ONE_LINE.sub(lambda m: m.group(0) if name == "retention_analysis" and not _RETAIN.match(whole[m.end():])
+                                  else "\n", whole)
+            if apart != self.body(name):
+                self.put(name, apart)
+                self.note("每個主體已各自成行")
         lines = self.body("retention_analysis").split("\n")
         want = {"Video 1": (video_rel(spec),)} if video_rel(spec) else {}
         for i, line in enumerate(lines):
@@ -439,6 +468,8 @@ class _Run:
                 self.put(name, "\n".join(x for x in body.split("\n") if not x.lstrip().startswith("<Audio")))
                 self.note("沒有送出聲音，去掉 <Audio> 的說明")
         for name in self.names[-2:]:
+            if name == "overall_soundscape" and self.spec.audio == "generate":      # it also holds the sounds of the film: S13
+                continue
             if "<Audio" in self.body(name):
                 self.put(name, self.sound(name))
                 self.note("沒有送出聲音，去掉 <Audio> 的說明")
@@ -660,10 +691,16 @@ class _Run:
                 self.err("S14", "這種寫法的內文要用英文，不能有中文", m.start())
         elif wide < 0.6 * (wide + words):
             self.err("S14", "內文要用簡體中文（標籤和運鏡術語除外）")
+        else:                                               # a whole sentence in English between Chinese ones
+            for line in plain.split("\n"):
+                if len(re.findall(r"[A-Za-z]{2,}", line)) >= 5 and len(_CJK.findall(line)) < 4:
+                    self.warn("S14", f"有一句是英文，建議改成中文：{' '.join(line.split())[:60]}")
+                    break
         size = len(re.findall(r"[A-Za-z']+", self.body(self.main))) if english(self.spec) else \
             len(re.sub(r"\s|\x01\d+\x01", "", self.body(self.main)))
         low, high = length_range(self.spec)
-        if size and not low * 0.7 <= size <= high * 1.4:
+        # the author's swap rules make a full description longer than the skill's own number, and it renders well
+        if size and not low * 0.7 <= size <= high * (2.5 if self.spec.profile == "swap.short" else 1.4):
             unit = "字" if not english(self.spec) else "個英文字"
             self.warn("S15", f"{self.main} 有 {size} {unit}，建議 {low}-{high}", self.start(self.main))
 
@@ -675,7 +712,7 @@ class _Run:
             if not shots:
                 self.err("P1", "鏡頭裡沒有寫誰換成 <Subject 1>", base)
             for number, _, text, pos in shots:
-                if not re.search(r"first frame|enters?\b" if en else r"第一帧|首帧起|入画", text, re.I):
+                if not re.search(r"first frame|enters?\b" if en else r"第一帧|首帧(?:起|开始|就)|入画", text, re.I):
                     self.err("P1", f"[Shot {number}] 要寫明從這個鏡頭的第一幀起（或人物入畫起）就是新人物", pos)
                 if "<Video 1>" not in text:
                     self.err("P1", f"[Shot {number}] 要寫明換掉 <Video 1> 裡哪個位置、什麼外觀的人", pos)
@@ -709,12 +746,6 @@ class _Run:
             m = _GATE.search(self.text)
             if m:
                 self.err("P6", f"故事分鏡技能不允許的說法：{m.group(0)}", m.start())
-            for line in spec.lines:
-                who, slot = line.get("subject"), "{{" + line["id"] + "}}"
-                shot = next((s for s in self.pieces() if slot in s[2]), None)
-                first = _TAG.search(shot[2]) if shot else None
-                if who and first and first.group(0).startswith("<Subject") and first.group(0) != who:
-                    self.warn("P7", f"{slot} 的說話人不是這個鏡頭的主角", shot[3])          # type: ignore[index]
         if spec.hide_looks:
             m = re.search(r"发型|发色|五官|脸型|身穿|穿着|hairstyle|wearing|wears", self.text)
             if m:

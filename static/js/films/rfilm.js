@@ -95,20 +95,26 @@ export function askBlocks(el, { job, data, changed }) {
 
   function drawStrip() {
     put(strip, blocks.map((b) => E("button", { type: "button", class: `fm-piece ${b.action}`, data: { n: b.n }, style: { flexGrow: Math.max(0.2, b.end - b.start) }, title: `${t("films.piece_n", { n: b.n })} · ${secs(b.end - b.start)}`,
-      on: { click: () => { play(b, false); const x = list.querySelector(`[data-n="${b.n}"]`); if (x) x.scrollIntoView({ block: "nearest", behavior: "smooth" }); } } }, thumb(b.thumb, { w: 160 }), E("b", { text: String(b.n) }))));
+      on: { click: () => { play(b, false); const x = list.querySelector(`[data-n="${b.n}"]`); if (x) x.scrollIntoView({ block: "nearest", behavior: "smooth" }); } } }, thumb(b.thumb, { w: 320 }), E("b", { text: String(b.n) }), E("i", { text: t(b.action === "swap" ? "films.ask.swap" : "films.ask.keep") }))));
     mark();
   }
 
   // roles
+  /** A person who has just got a picture is wanted in the film: their blocks stop being kept as they are. */
+  const replaceBlocksOf = (r) => {
+    if (r.keep || !r.cards.length) return;
+    for (const b of blocks) if (b.action === "keep" && b.roles.includes(r.id)) b.action = "swap";
+    drawBlocks();
+  };
   const drawRoles = () => keepFocus(roleBox, paintRoles);
   function paintRoles() {
     put(roleBox, roles.length ? roles.map((r) => {
       const pics = E("div", { class: "fm-pics" });
-      const drawPics = () => put(pics, nums.map((n) => pictureToggle(n, cards, r.cards.includes(`image:${n}`), (on) => { r.cards = on ? [...r.cards, `image:${n}`] : r.cards.filter((x) => x !== `image:${n}`); drawRoles(); upd(); })));
+      const drawPics = () => put(pics, nums.map((n) => pictureToggle(n, cards, r.cards.includes(`image:${n}`), (on) => { r.cards = on ? [...r.cards, `image:${n}`] : r.cards.filter((x) => x !== `image:${n}`); if (on) replaceBlocksOf(r); drawRoles(); upd(); })));
       drawPics();
       const none = !r.keep && !r.cards.length;
       return E("div", { class: "fm-role" + (r.keep ? " off" : ""), data: { row: r.id } }, thumb(r.thumb, { w: 320 }), E("div", { class: "fm-grow" }, E("div", { class: "row" }, E("b", { text: `${r.id}` }), E("span", { class: "fm-grow", text: s2t(r.look) }), E("span", { class: "hint", text: t("films.ask.in_blocks", { list: (r.blocks || []).join("、") }) })),
-        tick(t("films.ask.role_keep"), !!r.keep, (on) => { r.keep = on; drawRoles(); upd(); }), r.keep ? null : [E("span", { class: "flabel", text: t("films.ask.role_cards") }), pics], none ? E("p", { class: "fm-warn", text: t("films.ask.role_none") }) : null));
+        tick(t("films.ask.role_keep"), !!r.keep, (on) => { r.keep = on; replaceBlocksOf(r); drawRoles(); upd(); }), r.keep ? null : [E("span", { class: "flabel", text: t("films.ask.role_cards") }), pics], none ? E("p", { class: "fm-warn", text: t("films.ask.role_none") }) : null));
     }) : hint(t("films.ask.no_roles")));
   }
 

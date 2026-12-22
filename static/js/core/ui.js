@@ -62,6 +62,19 @@ document.addEventListener("focusin", (e) => {
 
 const TOAST_ICON = { info: "info", ok: "check", warn: "warn", error: "error" };
 
+/** Toasts sit above the sending bar wherever it is and however high it has grown. */
+function lift() {
+  const region = document.getElementById("toasts");
+  if (!region?.children.length) return;
+  region.style.bottom = "";
+  const own = region.getBoundingClientRect();
+  const bar = [...document.querySelectorAll(".g-bar,.fm-bar")].find((x) => x.offsetHeight)?.getBoundingClientRect();
+  if (bar && bar.top < own.bottom + 8 && bar.bottom > own.top) region.style.bottom = `${window.innerHeight - bar.top + 10}px`;
+}
+const grown = new ResizeObserver(lift);
+window.addEventListener("scroll", lift, { passive: true });
+window.addEventListener("resize", lift);
+
 /**
  * toast("已儲存", {kind: "ok"}); action {label, run}. The same text is shown once.
  * ms 0 = stays until closed; default 4 s, 8 s for errors and toasts with an action.
@@ -87,6 +100,8 @@ export function toast(text, { kind = "info", ms, action } = {}) {
   el.addEventListener("pointerenter", () => clearTimeout(timer));
   el.addEventListener("pointerleave", arm);
   region.append(el);
+  for (const x of document.querySelectorAll("body,.g-bar,.fm-bar")) grown.observe(x);          // body: the next view may bring its own bar
+  lift();
   arm();
   return { el, close };
 }

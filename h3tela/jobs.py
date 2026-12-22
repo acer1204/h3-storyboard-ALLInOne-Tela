@@ -32,7 +32,7 @@ ENDED = ("done", "reused", "error", "canceled")
 ACTIVE = ("preparing", "submitting", "running", "joining")
 SHOWN_ENDED = 100
 CACHED_DOCS = 32
-INDEX_FORMAT = 1
+INDEX_FORMAT = 2                                # another number: the rows are made again from the documents
 INDEX_EVERY_S = 3.0
 ORPHAN_MS = 10 * 60_000             # a prompt with our id found later than this was started by the user himself
 MAX_SEED = 2 ** 32 - 1
@@ -47,6 +47,9 @@ class Jobs:
         self.app = app
         self._lock = threading.RLock()
         self._file_lock = threading.Lock()              # one writer of index.json
+        self._news = threading.Lock()                   # taken before _lock: the event sent last shows the newest state
+        self._save_lock = threading.Lock()              # a second click must not copy the same result again
+        self._leaving: set[str] = set()                 # jobs on their way into the trash
         self._rows: dict[str, dict] = {}                # JobRow without progress
         self._extra: dict[str, dict] = {}               # what search, groups and checks need besides the row
         self._docs: collections.OrderedDict[str, dict] = collections.OrderedDict()
@@ -87,8 +90,8 @@ class Jobs:
     def _load(self) -> None:
         store = self.app.store
         index = store.read_json("jobs/index.json")
-        index = index if isinstance(index, dict) and index.get("format") == INDEX_FORMAT else {}
-        rows, extra = index.get("rows"), index.get("extra")
+        index = index if isinstance(index, dict) else {}
+        rows, extra = (index.get("rows"), index.get("extra")) if index.get("format") == INDEX_FORMAT else (None, None)
         rows = rows if isinstance(rows, dict) else {}
         extra = extra if isinstance(extra, dict) else {}
         ids = [i for i in store.ids("jobs") if UUID4.match(i)]
@@ -157,6 +160,7 @@ class Jobs:
             doc = self.app.store.read_json(f"jobs/{job_id}.json")
             if not isinstance(doc, dict):
                 raise not_found("這個任務的紀錄檔已損壞或不在了")
+            _renew(doc)
             self._docs[job_id] = doc
         self._docs.move_to_end(job_id)
         if len(self._docs) > CACHED_DOCS:
@@ -174,6 +178,7 @@ class Jobs:
     def edit(self, job_id: str, *, front: bool = False) -> Iterator[dict]:
         """Change a document: written to disk before anybody sees it, then published. An exception drops the change."""
         with self._lock:
+            self._stays(job_id)
             doc = self._doc(job_id)
             before = list(self._order)
             try:
@@ -187,11 +192,18 @@ class Jobs:
                 raise
             self._register(doc)
             self._sort_in(job_id, doc["state"], front)
-            order = list(self._order) if self._order != before else None
-            row = self._row(job_id)
-        self.app.bus.publish("job", row, job_id)
-        if order is not None:
-            self._order_changed(order)
+            moved = self._order != before
+        self._announce(job_id)
+        if moved:
+            self._order_changed()
+
+    def _announce(self, job_id: str) -> None:
+        """Publishes the row as it is now. Two threads may change a job one right after the other."""
+        with self._news:
+            with self._lock:
+                row = self._row(job_id) if job_id in self._rows else None
+            if row is not None:
+                self.app.bus.publish("job", row, job_id)
 
     def _sort_in(self, job_id: str, state: str, front: bool) -> None:
         if state in ENDED:
@@ -205,14 +217,18 @@ class Jobs:
         elif job_id not in self._order:
             self._order.append(job_id)
 
-    def _order_changed(self, order: list[str]) -> None:
-        self.app.bus.publish("order", {"order": order}, "order")
+    def _order_changed(self) -> None:
+        with self._news:
+            with self._lock:
+                order = list(self._order)
+            self.app.bus.publish("order", {"order": order}, "order")
         try:
             self.flush(force=True)
         except (OSError, ApiError):
             self.app.log.exception("jobs: writing the index failed")
 
     def _register(self, doc: dict) -> None:
+        _renew(doc)
         self._rows[doc["id"]] = _make_row(doc)
         self._extra[doc["id"]] = {**_make_extra(doc), "mt": self._stamp(doc["id"])}
         self._index_dirty = True
@@ -318,7 +334,12 @@ class Jobs:
         """Did another job run the same pack after this job's last run? They share the plugin's folder."""
         with self._lock:
             me = self._extra[job_id]
-            return bool(me["pack"] and me["last_run"]) and any(
+        if not me["pack"] or not me["last_run"]:
+            return False
+        if self.app.packs is not None and self.app.packs.user(me["pack"]) not in ("", job_id):
+            return True                                 # also when that job is deleted
+        with self._lock:
+            return any(
                 e["pack"] == me["pack"] and e["last_run"] > me["last_run"]
                 for i, e in self._extra.items() if i != job_id)
 
@@ -370,7 +391,7 @@ class Jobs:
             "film": {"state": "none", "by": "", "file": None, "head": "", "bytes": 0, "task": "", "error": ""},
             "error": None, "reused_from": "", "cancel": False, "item": str(item or ""),
             "prompt": {k: str(stamp.get(k) or "") for k in ("job", "profile", "skill", "version")} if stamp else None,
-            "in_queue": True, "fav": False, "rating": "", "tags": [], "note": "",
+            "in_queue": True, "fav": False, "rating": 0, "tags": [], "note": "",
             "app_version": VERSION, "plugin_version": self._plugin_version(), "loaded_model": False, "plan": plan}
         job["next"] = chain.next_block(job)
         with self._lock:
@@ -381,9 +402,8 @@ class Jobs:
             self._docs[job["id"]] = job
             self._register(job)
             self._order.append(job["id"])
-            order, row = list(self._order), self._row(job["id"])
-        app.bus.publish("job", row, job["id"])
-        self._order_changed(order)
+        self._announce(job["id"])
+        self._order_changed()
         self.runner.wake()
         if app.comfy is not None and hasattr(app.comfy, "wake"):
             app.comfy.wake()
@@ -487,7 +507,7 @@ class Jobs:
             if order != old:
                 self._index_dirty = True
         if order != old:
-            self._order_changed(order)
+            self._order_changed()
             self.runner.wake()
         return order
 
@@ -525,6 +545,7 @@ class Jobs:
         """Our own join of the finished blocks of an ended job."""
         if not (sound in ("keep", "source") or re.fullmatch(r"card:audio:[1-3]", str(sound))):
             raise ApiError(400, "bad_field", "sound 不正確", {"field": "sound"})
+        self._stays(job_id)
         job = self.snapshot(job_id)
         if not chain.is_film(job):
             raise ApiError(409, "wrong_state", "只有逐塊生成的分鏡或製作包可以合併")
@@ -568,6 +589,11 @@ class Jobs:
 
     def save(self, job_id: str, uid: str) -> dict:
         """Copies a result that exists only in our store into ComfyUI's output folder (F067)."""
+        with self._save_lock:
+            self._stays(job_id)
+            return self._save(job_id, uid)
+
+    def _save(self, job_id: str, uid: str) -> dict:
         job = self.snapshot(job_id)
         result = next((r for r in job["results"] if r["uid"] == uid), None)
         if result is None:
@@ -792,6 +818,27 @@ class Jobs:
 
     # -- for history.py
 
+    @contextlib.contextmanager
+    def leaving(self, job_id: str) -> Iterator[None]:
+        """Held while an ended job goes into the trash: its files move first, so nobody may start or change it."""
+        with self._lock:
+            self._stays(job_id)
+            row = self._rows.get(job_id)
+            if row is None:
+                raise not_found("找不到這個任務")
+            if row["state"] not in ENDED or row["film_state"] in ("wait", "run"):
+                raise ApiError(409, "wrong_state", "有任務還在進行，請先取消", {"id": job_id})
+            self._leaving.add(job_id)
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._leaving.discard(job_id)
+
+    def _stays(self, job_id: str) -> None:
+        if job_id in self._leaving:
+            raise ApiError(409, "wrong_state", "這個任務正在刪除", {"id": job_id})
+
     def drop(self, ids: list[str]) -> None:
         """Forgets ended jobs whose documents are in the trash now."""
         with self._lock:
@@ -804,7 +851,8 @@ class Jobs:
                     table.pop(job_id, None)
             self._index_dirty = True
         for job_id in ids:
-            self.app.bus.publish("job_gone", {"id": job_id}, job_id)
+            with self._news:
+                self.app.bus.publish("job_gone", {"id": job_id}, job_id)
 
     def bring_back(self, doc: dict) -> None:
         with self._lock:
@@ -814,8 +862,7 @@ class Jobs:
                 _end(doc, "canceled")
             self.app.store.write_json(f"jobs/{doc['id']}.json", doc)
             self._register(doc)
-            row = self._row(doc["id"])
-        self.app.bus.publish("job", row, doc["id"])
+        self._announce(doc["id"])
 
 
 # ---------------------------------------------------------------- pure helpers
@@ -849,6 +896,12 @@ def _main_card(draft: dict) -> dict | None:
     return next((cards[k] for k in [*first, *sorted(cards)] if k in cards), None)
 
 
+def _renew(job: dict) -> None:
+    """Documents of the first build hold "", "up" or "down" as rating."""
+    if type(job.get("rating")) is not int:
+        job["rating"] = 0
+
+
 def _make_row(job: dict) -> dict:
     results = chain.film_results(job) if chain.is_film(job) else job["results"][-1:]
     numbers = (job["check"] or {}).get("numbers") or {}
@@ -876,8 +929,8 @@ def _make_extra(job: dict) -> dict:
     if not source and card:
         source = json.dumps([card["file"].get("src"), card["file"].get("path")])
     refs = [f for r in job["results"] for f in (r["video"], r["compare"], r["film"]) if f] + [job["film"]["file"] or {}]
-    text = "\n".join(str(t) for t in (job["title"], job["note"], " ".join(job["tags"]), form.get("prompt"),
-                                      (form.get("md") or {}).get("name"), (form.get("md") or {}).get("text"), job["seed"]) if t)
+    text = "\n".join(str(t) for t in (job["title"], job["seed"], job["note"], " ".join(job["tags"]), form.get("prompt"),
+                                      (form.get("md") or {}).get("name"), (form.get("md") or {}).get("text")) if t)
     effective = (job["check"] or {}).get("effective") or {}
     numbers = (job["check"] or {}).get("numbers") or {}
     up = form.get("up") or {}

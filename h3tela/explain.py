@@ -14,9 +14,9 @@ _MD = "打開分鏡 md，照訊息修改這一塊後重新送出。"
 
 # (code, pattern, title, advice). The first match wins: special cases stand before general ones.
 _RULES: list[tuple[str, str, str, str]] = [
-    ("oom", r"out of memory|outofmemory|cuda_error_out_of_memory|OOM\b|not enough (?:gpu )?memory|vram budget|显存不足|爆显存",
+    ("oom", r"out of memory|outofmemory|cuda_error_out_of_memory|(?<![a-z])OOM(?![a-z])|not enough (?:gpu )?memory|vram budget|显存不足|爆显存",
      "顯示卡記憶體不足", _SMALLER),
-    ("ram", r"bad_?alloc|DefaultCPUAllocator|\bMemoryError\b|Unable to allocate|paging file|1455",
+    ("ram", r"bad_?alloc|DefaultCPUAllocator|\bMemoryError\b|Unable to allocate|paging file|error 1455\b",
      "電腦記憶體不足", "關閉其他程式，或縮短這一段的長度後再試一次。"),
     ("disk_full", r"no space left|disk full|not enough space on the disk|WinError 112|Errno 28",
      "磁碟空間不足", "清出空間（清理頁、垃圾桶）後再試一次。"),
@@ -46,8 +46,11 @@ _RULES: list[tuple[str, str, str, str]] = [
      "引擎不接受這組設定", "看下方原始訊息，先把進階選項關掉再試一次。"),
     ("engine_output", r"输出的视频没有画面",
      "引擎沒有產生畫面", "換一個種子再試一次；一再發生時請改用預設參數。"),
+    ("face_model_missing", r"insightface|scrfd|det_10g|buffalo_l",
+     "白模缺少找臉用的模型或套件", "需要兩樣東西：insightface 官方的 buffalo_l（放在 ComfyUI/models/insightface/models/buffalo_l/），以及 ComfyUI 的 Python 環境裡的 "
+     "insightface 套件。裝好後重新啟動 ComfyUI；或把面部處理改成「不處理」。"),
     ("white_missing", r"depth[- ]anything|selfie_multiclass|mediapipe",
-     "白模需要的模型不齊", "把缺少的模型放好，或把臉部處理改成「不處理」。"),
+     "白模需要的模型不齊", "把缺少的模型放好，或把面部處理改成「不處理」。"),
     ("prompt_empty", r"先写提示词|分镜 \d+ 没有提示词",
      "沒有提示詞", "填好提示詞後再送出。"),
     ("remake_model_missing", r"viggle_remake|Remake 6 步",

@@ -374,7 +374,7 @@ export function mountCards(el, { ws, kinds = ["image", "video", "audio"], roles 
 
   // ---- whole area: drop, paste, library ----
   const lib = h("button", { type: "button", class: "btn ghost mini" }, ico("film", 13), h("span", null, t("gen.menu.library")));
-  lib.addEventListener("click", () => fromLibrary(ws, "", live()));
+  lib.addEventListener("click", () => fromLibrary(ws, "", live(), max));
   const clearAll = h("button", { type: "button", class: "btn ghost mini" }, h("span", null, t("gen.cards.clear")));
   clearAll.addEventListener("click", async () => {
     const list = filled(draft.get(ws), kinds);
@@ -618,7 +618,7 @@ export function openFrame(ws, key) {
 const num2 = (x) => Number(x).toFixed(2).replace(".", "-");
 
 /** Choose files that are already here: library, uploads, results. */
-export async function fromLibrary(ws, key, kinds = null) {
+export async function fromLibrary(ws, key, kinds = null, max = {}) {
   let pick;
   try { ({ pick } = await import("../records/picker.js")); } catch (e) { toast(errText(e), { kind: "error" }); return; }
   try {
@@ -630,9 +630,10 @@ export async function fromLibrary(ws, key, kinds = null) {
       if (key) { await draft.setCard(ws, key, x, x.name); break; }
       const kind = x.info?.kind || want[0];
       const d = draft.get(ws);
+      const most = max[kind] || LIMIT[kind];
       let n = 1;
-      while (n <= LIMIT[kind] && d.cards[`${kind}:${n}`]) n++;
-      if (n > LIMIT[kind]) left++;
+      while (n <= most && d.cards[`${kind}:${n}`]) n++;
+      if (n > most) left++;
       else await draft.setCard(ws, `${kind}:${n}`, x, x.name);
     }
     if (left) toast(t("gen.up.left", { n: left }), { kind: "warn" });

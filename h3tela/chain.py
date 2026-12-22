@@ -18,7 +18,7 @@ from typing import Any, Callable
 
 from .errors import ApiError, Cancelled
 from .explain import explain
-from .store import ensure_space
+from .store import ensure_space, retry
 
 STUDIO = "FeiHouEasyH3TelaStudio"
 IN_ORDER = "顺序生成"                       # values of the plugin, never translated
@@ -358,6 +358,48 @@ def _cut_audio(app: Any, path: Path, trim: list[float], cancelled: Callable[[], 
     return out
 
 
+def wants_source_sound(job: dict) -> bool:
+    """True when the passes were rendered silent to get the sound of the inpainted clip afterwards (graph.sent_audio)."""
+    sent = studio_form((job.get("sent") or {}).get("prompt") or {}) or {}
+    return bool((sent.get("inpaint") or {}).get("on")) and sent.get("audio") == "none" and \
+        job["draft"]["form"]["audio"] == "forced" and "video:1" in job["draft"]["cards"]
+
+
+def add_source_sound(app: Any, job: dict, result: dict, cancelled: Callable[[], bool]) -> None:
+    """Puts the matching piece of video 1's sound on a silent result, in place; the picture is not encoded again."""
+    from . import ff, forms
+
+    from . import video
+
+    card, path = job["draft"]["cards"]["video:1"], app.media.resolve(result["video"])
+    if video.probe(app, path)["has_audio"]:
+        return                                              # a block with its own @sound
+    length = result["frames"] / FPS
+    begin, stop = forms.range_of(card)
+    if not is_film(job):
+        stop = float(card["info"].get("duration") or 0)     # the canvas may be read past the range (graph._fit_canvas)
+    span = source_ranges(job, [result])[0] if is_film(job) else [0.0, length]
+    start, end = begin + max(0.0, span[0]), begin + span[1]
+    end = min(end, stop) if stop > 0 else end
+    if end <= start:
+        return
+    wav, out = _cut_audio(app, app.media.resolve(card["file"]), [start, end], cancelled), path.with_name(f"{path.stem}.sound.part.mp4")
+    try:
+        source, stdin = ff.source(path)
+        ensure_space(app, path.parent, path.stat().st_size * 2)
+        ff.run(app, [*source, "-i", str(wav), "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
+                     "-af", f"adelay={round(max(0.0, -span[0]) * 1000)}:all=1,apad", "-t", f"{length:.6f}",
+                     "-map_metadata", "0", "-movflags", "+faststart+use_metadata_tags", "-f", "mp4", "-y", str(out)],
+               stdin=stdin, timeout=600, cancelled=cancelled)
+        retry(lambda: os.replace(out, path))
+    finally:
+        for temp in (wav, out):
+            try:
+                temp.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
 def make_film(app: Any, job: dict, sound: str, out: Path, cancelled: Callable[[], bool],
               progress: Callable[[float], None]) -> dict:
     """Joins the newest result of every finished block into `out`. Returns Info."""
@@ -466,6 +508,7 @@ class Runner:
         self._sweep_later()
         if self.app.comfy is not None:
             self.app.comfy.subscribe(self.on_event)
+        self.app.bus.subscribe("task", self._task_news)
         self._thread = threading.Thread(target=self._loop, name="jobs", daemon=True)
         self._thread.start()
 
@@ -740,6 +783,7 @@ class Runner:
         app, jobs, plan = self.app, self.jobs, job["plan"]
         block = next_block(job) if is_film(job) else None
         if job["kind"] == "pack":
+            app.packs.used_by(job["draft"]["pack"]["id"], job_id)
             run: dict | None = {"package_id": job["sent"]["pack"]["package_id"], "shot": block}
         elif job["kind"] == "md":
             run = md_run(job, app.cfg.input_root)
@@ -955,12 +999,23 @@ class Runner:
             ids = self.app.comfy.find(job_id)
             self._add_runs(job_id, ids)
             for run in self.jobs.snapshot(job_id)["runs"]:
-                if run["state"] in OPEN and run["prompt_id"] in ids:
-                    entry = self.app.comfy.history(run["prompt_id"])
-                    if entry:
-                        self._take(job_id, run, entry)
-                    elif run["state"] == "saved":
-                        self._run_state(job_id, run["prompt_id"], "sent")
+                if run["state"] == "done" or run["prompt_id"] not in ids:
+                    continue
+                entry = self.app.comfy.history(run["prompt_id"])
+                if run["state"] not in OPEN:            # given up too early: it still runs, or it finished after all
+                    if entry and outcome(entry, run["prompt_id"])["state"] != "done":
+                        continue
+                    self._reopen(job_id, run["prompt_id"])
+                if entry:
+                    self._take(job_id, run, entry)
+                elif run["state"] == "saved":
+                    self._run_state(job_id, run["prompt_id"], "sent")
+
+    def _reopen(self, job_id: str, prompt_id: str) -> None:
+        with self.jobs.edit(job_id) as doc:
+            for run in doc["runs"]:
+                if run["prompt_id"] == prompt_id and run["state"] not in (*OPEN, "done"):
+                    run["state"], run["ended"] = "sent", None
 
     def _look(self, job_id: str, run: dict, watch: _Watch) -> float:
         """One look at an open run. Returns the time until the next one is due."""
@@ -1034,8 +1089,7 @@ class Runner:
             return self._await_successor(job_id, job, last, watch)
         mode = join_mode(job)
         if mode == "plugin":
-            film = next((r["film"] for r in reversed(job["results"]) if r["film"]), None)
-            if film and self._plugin_film(job_id, film):
+            if self._plugin_film(job_id, job):
                 self.jobs.close(job_id, "done")
                 return True
             self.app.log.warn(f"jobs: the plugin made no film for {job_id[:8]}, joining it ourselves")
@@ -1176,6 +1230,14 @@ class Runner:
         if result["video"] is None:
             name = re.sub(r"[^\w.-]", "_", str((record.get("video") or {}).get("filename") or "missing.mp4"))
             result["video"], result["gone"] = {"src": "store", "path": f"jobs/{job_id}/{name}"}, True
+        elif result["preset"] != PASSTHROUGH:
+            job = self.jobs.snapshot(job_id)
+            if wants_source_sound(job):
+                try:
+                    add_source_sound(self.app, job, result, lambda: self._stopping())
+                except (ApiError, Cancelled, OSError) as error:
+                    result["note"] = "貼回原片聲音失敗，這個結果沒有聲音"
+                    self.app.log.warn(f"source sound: {getattr(error, 'message', '') or error}")
         result["saved"] = result["video"]["src"] == "output" or (record.get("video") or {}).get("type") == "output"
         try:
             result["head"], result["bytes"] = file_head(self.app.media.resolve(result["video"]))
@@ -1218,7 +1280,10 @@ class Runner:
             time.sleep(0.2 * (attempt + 1))
         return None
 
-    def _plugin_film(self, job_id: str, ref: dict) -> bool:
+    def _plugin_film(self, job_id: str, job: dict) -> bool:
+        ref = next((r["film"] for r in reversed(job["results"]) if r["film"]), None)
+        if ref is None:
+            return False
         try:
             head, size = file_head(self.app.media.resolve(ref))
         except (ApiError, OSError):
@@ -1283,8 +1348,9 @@ class Runner:
         if job["results"] and not is_film(job):
             self.jobs.close(job_id, "done")     # it was finished before the cancel arrived
         elif is_film(job) and next_block(job) is None:
-            with self.jobs.edit(job_id) as doc:
-                if join_mode(doc) != "none":
+            mode = join_mode(job)
+            if mode != "none" and not (mode == "plugin" and self._plugin_film(job_id, job)):
+                with self.jobs.edit(job_id) as doc:
                     doc["film"].update(state="error", by="own", error="canceled")
             self.jobs.close(job_id, "done")
         else:
@@ -1363,6 +1429,7 @@ class Runner:
                 with jobs.edit(job_id) as doc:
                     doc["film"].update(state="error", error=text)
 
+        target = None
         try:
             from . import join
 
@@ -1387,6 +1454,27 @@ class Runner:
             raise
         finally:
             jobs.join_cancel.discard(job_id)
+            if target is not None:              # it reserved the name; `join` may not have come to it
+                try:
+                    target.with_name(target.name + ".part").unlink(missing_ok=True)
+                except OSError:
+                    pass
+
+    def _task_news(self, task: dict) -> None:
+        if task["kind"] == "film" and task["state"] == "canceled":
+            self.app.tasks.defer(lambda: self._join_gone(task["ref"], task["id"]))
+
+    def _join_gone(self, job_id: str, task_id: str) -> None:
+        """A join that was canceled while it waited for a worker never came to `_join`."""
+        try:
+            film = self.jobs.snapshot(job_id)["film"]
+            if film["task"] == task_id and film["state"] in ("wait", "run"):
+                with self.jobs.edit(job_id) as doc:
+                    if doc["film"]["task"] == task_id and doc["film"]["state"] in ("wait", "run"):
+                        doc["film"].update(state="error", error="canceled")
+        except ApiError as error:
+            if error.status not in (404, 409):  # deleted meanwhile
+                raise
 
     def _look_after_joins(self) -> None:
         """Joins of finished jobs: restarts those a restart interrupted, closes those whose task is gone."""

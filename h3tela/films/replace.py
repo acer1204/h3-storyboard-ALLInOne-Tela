@@ -17,6 +17,7 @@ from . import mdfilm
 from .mdfilm import finding, float_of, rows_of, schema, text_of
 
 MIN_BLOCK_S = 1.0
+REMAKE_SEGMENT = {"kind": "context", "window": 192, "overlap": 39}
 MAX_SEGMENT_S = 45.0             # longest single take that is divided into windows only
 MAX_BLOCKS = 120
 SNAP_S = 0.25
@@ -282,7 +283,9 @@ def tables(ctx: Any, spans: list[tuple[float, float]], views: list[dict[str, Any
     for n, ((a, b), entry) in enumerate(zip(spans, views), 1):
         seen, inside = entry["view"], [c for c in cuts if a < c["t"] < b]
         mine = [role for role in order if n in blocks_of[role]]
-        crowd = bool(seen["shots"]) and all(s["type"] in ("crowd", "empty", "object") for s in seen["shots"])
+        # a figure that was recognised (a puppet, a robot, an animal) is replaceable although the shot counts as "object"
+        crowd = bool(seen["shots"]) and all(s["type"] == "crowd" or s["type"] in ("empty", "object") and not seen["people"]
+                                            for s in seen["shots"])
         flags, notes = [], []
         if any(c["kind"] == "suspect" for c in inside):
             flags.append("suspect_cut")
@@ -404,6 +407,12 @@ def pick_profile(ctx: Any, tables_: dict[str, Any], cuts: int) -> str:
     return "swap.long" if len(used) > 1 or cuts >= max(4.0, tables_["seconds"] / 4) else "swap.short"
 
 
+def segment_for(profile: str, start: float, end: float, most: int) -> dict[str, Any] | None:
+    """`@segment` of a block that is longer than one pass; the Remake model has a window of its own."""
+    segment, longest = (REMAKE_SEGMENT, REMAKE_SEGMENT["window"]) if profile == "swap.remake" else (mdfilm.SEGMENT, most)
+    return dict(segment) if numbers.pass_frames(start, end) > longest else None
+
+
 def _tone_fact(tone: dict[str, Any]) -> str:
     part = lambda row: f"色相 {row['hue']} 饱和 {row['sat']:.2f} rgb({', '.join(map(str, row['rgb']))})"      # noqa: E731
     return (f"色调读数: {tone['t']:.1f} 秒 中位亮度 {tone['median']}; 暗部 {part(tone['dark'])}; "
@@ -413,6 +422,7 @@ def _tone_fact(tone: dict[str, Any]) -> str:
 def block_spec(ctx: Any, source: Source, block: dict[str, Any], data: dict[str, Any], entry: dict[str, Any], who: dict[str, Any],
                pictures: mdfilm.Pictures, profile: str, sound: str, cuts: list[dict[str, Any]], most: int) -> Any:
     from ..prompts.engine import Spec
+    from ..prompts.hans import to_hans
 
     form, ai, seen = ctx.draft["form"], ctx.draft["ai"], entry["view"]
     a, b = block["start"], block["end"]
@@ -462,14 +472,14 @@ def block_spec(ctx: Any, source: Source, block: dict[str, Any], data: dict[str, 
                 ("下一张图 = <Video 1> 放大的单格画面：这一段的最后一帧", source.frame(source.last(b), 768))]
 
     tags = [f"<Picture {n}>" for n in cards] + ["<Video 1>"] + (["<Audio 1>"] if sound == "reuse" else [])
-    return Spec(unit=block["n"], profile=profile, seconds=seconds, facts=facts, images=images, tags=tags,
+    return Spec(unit=block["n"], profile=profile, seconds=seconds, facts=[to_hans(fact) for fact in facts], images=images, tags=tags,
                 must_tags=[f"<Picture {n}>" for n in cards] + ["<Video 1>"], lines=[], shots=len(inner) + 1, time_rule="none",
                 audio=sound, values={}, extra=[], wish=ai["wish"], lang="en" if remake else ai["lang"],
-                whole=numbers.pass_frames(a, b) > most, white=white)
+                whole=segment_for(profile, a, b, most) is not None, white=white)
 
 
 def build_md(title: str, draft: dict[str, Any], blocks: list[dict[str, Any]], roles: list[dict[str, Any]],
-             units: dict[int, dict[str, Any]], pictures: mdfilm.Pictures, sound: str, most: int) -> str:
+             units: dict[int, dict[str, Any]], pictures: mdfilm.Pictures, sound: str, most: int, names: dict[int, str]) -> str:
     """md of the film. Kept, skipped and unwritten blocks show the source, so picture and sound stay in step."""
     ready = {row["id"]: row["cards"] for row in roles if row["cards"] and not row["keep"]}
     out: list[dict[str, Any]] = []
@@ -488,8 +498,7 @@ def build_md(title: str, draft: dict[str, Any], blocks: list[dict[str, Any]], ro
                "sound": {"reuse": "source", "generate": "generated"}.get(sound, ""), "face": face["mode"],
                "depth": face["depth"] if face["mode"] == "white" else None,
                "prompt": mdfilm.usable_prompt({**unit, "n": block["n"]})}
-        if numbers.pass_frames(block["start"], block["end"]) > most:
-            new["segment"] = dict(mdfilm.SEGMENT)
+        new["segment"] = segment_for(names[block["n"]], block["start"], block["end"], most)
         out.append(new)
     if not any(not b["passthrough"] for b in out):
         raise ApiError(422, "md_invalid", "要替換的分段都略過了，沒有東西可以產生")
@@ -591,5 +600,5 @@ def run(ctx: Any) -> dict[str, Any]:
         units[block["n"]] = ctx.write(block_spec(ctx, source, block, data, views[block["n"] - 1], who, pictures, names[block["n"]],
                                                  sound, cuts, most))
     title = ctx.draft["title"] or source.card["name"].rsplit(".", 1)[0] or "替換影片"
-    text = build_md(title, ctx.draft, data["blocks"], data["roles"], units, pictures, sound, most)
+    text = build_md(title, ctx.draft, data["blocks"], data["roles"], units, pictures, sound, most, names)
     return {"md_text": text, "name": f"{text_of(title, 100)}.md", "plan": mdfilm.plan(app, text, ask=False)}

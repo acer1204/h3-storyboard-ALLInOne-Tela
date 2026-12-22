@@ -12,7 +12,7 @@ from typing import Any
 
 from . import forms, graph, loras, numbers
 from .errors import ApiError
-from .graph import Pass, Plan
+from .graph import Pass, Plan, canvas_frames
 
 SIZE_WARN = 736
 LORA_FOLDER = "models/loras"
@@ -121,7 +121,7 @@ def fill_preview(app: Any, draft: dict[str, Any], plan: Plan | None = None) -> d
     """Final prompt as tela gets it. The plugin fills; its preview does not split `||`, so that is done here (F090)."""
     plan = plan or graph.resolve(app, draft)
     item = plan.main
-    text = loras.insert_words(item.prompt, plan.words) if item else ""
+    text = graph.final_text(item.prompt, plan.words) if item else ""
     will, reason = fill_state(plan, item)
     parts = forms.split_parts(text) or ([text] if text else [])
     if item is None or item.mode not in forms.REF_MODES or not parts or plan.kind == "pack":
@@ -154,6 +154,8 @@ class _Check:
         self.app, self.plan, self.prompt = app, plan, prompt
         self.issues: list[dict[str, Any]] = []
         self.catalog = getattr(app, "catalog", None)
+        # the lists of models were read once: an empty one then means that ComfyUI has none
+        self.listed = self.catalog is not None and self.catalog.get() is not None
         self.film = plan.kind in ("blocks", "whole")
         self.text_field = "form.md.text" if self.film else "form.prompt"
 
@@ -221,10 +223,9 @@ class _Check:
     def models(self) -> None:
         plan, service = self.plan, self.catalog
         models = plan.draft["models"]
-        known = service.combos("checkpoint") if service is not None else []
         if not plan.checkpoint:
             self.block("checkpoint_missing", "還沒有選主模型", "models.checkpoint")
-        elif known and plan.checkpoint not in known:
+        elif self.listed and plan.checkpoint not in service.combos("checkpoint"):
             self.block("checkpoint_missing", f"ComfyUI 沒有這個主模型：{plan.checkpoint}", "models.checkpoint", file=plan.checkpoint)
         else:
             self.readable("checkpoint", plan.checkpoint, "models.checkpoint", "主模型")
@@ -241,7 +242,8 @@ class _Check:
             name = re.split(r"[\\/]", plan.checkpoint)[-1]
             for mode, rule in rules.items():
                 try:
-                    fits = not rule or re.search(rule, name, re.I) or "remake" in name.lower()
+                    fits = (not rule or re.search(rule, name, re.I) or "remake" in name.lower()
+                            or plan.checkpoint == service.default_checkpoint(mode))
                 except re.error:
                     fits = True
                 if not fits:
@@ -270,7 +272,7 @@ class _Check:
                 field = next((f"loras.{i}" for i, r in enumerate(plan.draft["loras"])
                               if r["on"] and loras.file_key(r["lora"]) == loras.file_key(row["lora"])), "loras")
             origin = {"must": "必載 LoRA", "recipe": "配方裡的 LoRA"}.get(row["from"], "LoRA")
-            if known and row["lora"] not in known:
+            if self.listed and row["lora"] not in known:
                 self.block("lora_missing", f"ComfyUI 沒有這個{origin}：{row['lora']}", field, file=row["lora"], folder=LORA_FOLDER)
             else:
                 self.readable("lora", row["lora"], field, origin)
@@ -393,6 +395,12 @@ class _Check:
                 self.block("inpaint_mask_missing", f"遮罩選的{forms.card_name(paint['mask'])}是空的", "form.inpaint.mask")
             if single_cards and "video:1" not in plan.cards:
                 self.block("inpaint_canvas_missing", "局部重繪要在影片 1 放入底片（要修改的影片）", "cards.video:1")
+            for code, key, name in (("inpaint_mask_missing", paint["mask"], "遮罩"), ("inpaint_canvas_missing", "video:1", "底片")):
+                lost = next((p for p in self.renders if p.mode in forms.REF_MODES and key not in p.written), None)
+                if self.film and key in plan.cards and lost:
+                    self.block(code, (f"第 {lost.n} 塊：" if lost.n else "") + f"局部重繪的{name}（{forms.card_name(key)}）"
+                               "被 @pictures 或 @video none 排除了", "form.md.text", block=lost.n)
+            self.canvas_length()
             if cn["on"]:
                 self.block("inpaint_with_cn", "局部重繪不能和 ControlNet 一起使用，請關掉其中一個", "form.cn.on")
         if cn["on"]:
@@ -511,6 +519,7 @@ class _Check:
             if block["passthrough"]:
                 text = ("整片一次生成不能有 @passthrough，請改用逐塊生成" if plan.kind == "whole"
                         else "原片直出需要影片 1" if not guide
+                        else "原片直出不能同時寫 @video none" if not block["video"]
                         else "原片直出一塊最多 20 秒" if block["end"] - block["start"] > 20 + 1e-6 else "")
                 if text:
                     self.block("md_passthrough", f"第 {n} 塊：{text}", "form.md.text", block=n)
@@ -645,6 +654,32 @@ class _Check:
                          actions=[("back", "回去修改"), ("split_shots", "按 Shot 分割"), ("llm_parts", "請 LLM 分段"), ("keep", "照樣生成")],
                          windows=len(item.windows), parts=count)
 
+    def canvas_length(self) -> None:
+        """tela needs a canvas at least as long as the render (seen live: "canvas has 48 frames, 56 needed")."""
+        plan, card = self.plan, self.plan.cards.get("video:1")
+        have = canvas_frames(card) if card else 0
+        if not have or plan.kind == "pack":
+            return
+        if plan.kind == "single":
+            if have < numbers.MIN_FRAMES:
+                self.block("canvas_short", f"局部重繪的底片至少要 {numbers.MIN_FRAMES / numbers.FPS:.1f} 秒", "cards.video:1")
+            elif plan.canvas_cut:
+                self.warn("canvas_short", f"底片不夠長，輸出會縮短成 {plan.passes[0].frames / numbers.FPS:.2f} 秒", "form.seconds")
+            return
+        for item in self.renders:
+            if item.mode not in forms.REF_MODES or not item.block:
+                continue
+            where = f"第 {item.n} 塊：" if item.n else ""
+            if item.block["sound"] == "source":
+                self.block("inpaint_sound", f"{where}局部重繪不能用 @sound source，請刪掉這一行，並把聲音設成「原片聲音」",
+                           "form.md.text", block=item.n)
+            block, hold = item.block, float((plan.doc or {}).get("header", {}).get("hold") or 0)
+            lead = numbers.lead_frames(block["start"], block["transition"], bool(block["continue"] or block["relay"])) if item.n else 0
+            first = numbers.frame_at(block["start"]) - lead - numbers.frame_at(hold)
+            if first + item.frames > have:
+                self.block("canvas_short", f"{where}局部重繪要讀到影片 1 的 {(first + item.frames) / numbers.FPS:.2f} 秒，"
+                           f"但影片只到 {have / numbers.FPS:.2f} 秒。請把這一塊的結束時間提早", "form.md.text", block=item.n)
+
     def filling(self) -> None:
         plan, form = self.plan, self.plan.form
         item = plan.main
@@ -653,7 +688,9 @@ class _Check:
         filled, reason = fill_state(plan, item)
         ref = item.mode in forms.REF_MODES
         if filled:
-            self.warn("autofill_on", "提示詞會自動補齊成六段式，可以先按「預覽補齊」看結果", "form.auto_fill")
+            swap = item.mode == "replace"           # live test: one sentence often leaves the person of the clip unchanged
+            self.warn("autofill_on", "提示詞會自動補齊成六段式，可以先按「預覽補齊」看結果"
+                      + ("。只寫一句話時，人物常常換不乾淨，建議先用「AI 撰寫」寫出完整提示詞" if swap else ""), "form.auto_fill")
         elif ref and form["auto_fill"] and not plan.remake_model and item.prompt.strip():
             self.warn("autofill_off", f"不會自動補齊六段式：{reason}", "form.auto_fill")
         if filled:
@@ -996,7 +1033,7 @@ def run(app: Any, draft: dict[str, Any], *, fill: bool = False, prompt: bool = T
         try:
             out["prompt_final"] = fill_preview(app, draft, plan)["prompt"]
         except ApiError:                             # offline: the text without the filling
-            out["prompt_final"] = loras.insert_words(item.prompt, plan.words) if item else ""
+            out["prompt_final"] = graph.final_text(item.prompt, plan.words) if item else ""
     order = {"block": 0, "confirm": 1, "warn": 2}
     out["issues"] = sorted(check.issues, key=lambda i: order[i["level"]])
     out["ok"] = not any(i["level"] == "block" for i in out["issues"])

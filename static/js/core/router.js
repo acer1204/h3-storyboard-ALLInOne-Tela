@@ -1,7 +1,7 @@
 // Hash routes: "#/<name>[/<second segment>][?key=value]".
 import { set } from "./store.js";
 
-const NAMES = ["gen", "story", "rfilm", "md", "packs", "jobs", "history", "library", "models", "engine", "settings", "about"];
+const NAMES = ["gen", "story", "rfilm", "md", "packs", "jobs", "history", "library", "experience", "models", "engine", "settings", "about"];
 export const GEN = ["multi", "replace", "fl", "t2v"];
 const listeners = new Set();
 let now = null;

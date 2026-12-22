@@ -146,7 +146,7 @@ export function mountLoras(el, { ws }) {
   const extra = h("p", { class: "hint", hidden: true });
   const note = h("p", { class: "hint", hidden: true });
   const root = h("div", { class: "sh-rows", "data-field": "loras" },
-    h("div", { class: "row sh-head" }, h("span", { class: "flabel", style: { margin: 0 } }, t("shell.lora.title"), count), h("span", { class: "sep" }), add, more),
+    h("div", { class: "row sh-head" }, h("span", { class: "flabel", style: { margin: 0 } }, t("shell.lora.title"), count), h("span", { class: "sh-hbtns" }, add, more)),
     box, none, note, recipeBox,
     h("label", { class: "switch", "data-field": "must" }, must, mustText),
     h("label", { class: "switch", "data-field": "triggers", title: t("shell.trig.hint") }, trig, t("shell.trig.on")),

@@ -292,7 +292,13 @@ class Items:
             item = copy.deepcopy(item)
         row = self._app.prompts.create("single", item["draft"], idem=f"item-{ident}-{item['rev']}", item=ident,
                                        auto=bool(item["auto"]))
-        self._change(ident, prompt_job=row["id"])
+        with self._lock:
+            now = self._items.get(ident)
+            new = self._save(now, prompt_job=row["id"]) if now is not None and now["rev"] == item["rev"] else None
+        if new is None:                         # stopped while the job was being created
+            self._app.prompts.cancel(row["id"])
+            raise ApiError(409, "wrong_state", "已停止撰寫")
+        self._publish(new)
         self._wake.put(row["id"])               # it may already be finished
         return row["id"]
 
@@ -351,6 +357,8 @@ class Items:
                 row = self._app.jobs.submit(item["draft"], confirm=confirm, idem=f"item-{ident}-{item['rev']}",
                                             title=item["title"], item=ident)
             except ApiError as error:
+                if batch and self._offline(error):
+                    raise                       # nothing is wrong with the item, the batch goes on later
                 issues = error.details.get("issues")
                 self._change(ident, issues=issues if isinstance(issues, list) else [], error=error.message,
                              auto="", auto_confirm=[])
@@ -363,6 +371,11 @@ class Items:
             return row["id"]
         finally:
             self._release(ident)
+
+    @staticmethod
+    def _offline(error: ApiError) -> bool:
+        issues = error.details.get("issues")
+        return error.code == "comfy_offline" or any(i.get("code") == "comfy_offline" for i in issues or [])
 
     def _job_active(self, job_id: str) -> bool:
         try:
@@ -473,6 +486,8 @@ class Items:
                     self._send_one(ident, confirm, batch)
                 except ApiError as error:
                     self._app.log.info(f"items: automatic send refused ({error.code})")
+                    if self._offline(error):    # ComfyUI went away before the monitor noticed it
+                        return
                 except Exception:               # one broken item must not hold up the others for ever
                     self._app.log.exception("items: automatic send failed")
                     self._change(ident, error="送出時發生內部錯誤，詳細內容在記錄檔", auto="", auto_confirm=[])

@@ -226,7 +226,7 @@ def _read_transition(value: str) -> int:
             raise _Bad(f"@transition crossfade 沒有「{name}」這個參數，只能寫 frames")
         frames = _whole_number((raw if sign else name).strip().removesuffix("帧"))
     if frames is None or not CROSSFADE_RANGE[0] <= frames <= CROSSFADE_RANGE[1]:
-        raise _Bad(f"疊化影格數要是 {CROSSFADE_RANGE[0]}–{CROSSFADE_RANGE[1]} 的整數")
+        raise _Bad(f"疊化幀數要是 {CROSSFADE_RANGE[0]}–{CROSSFADE_RANGE[1]} 的整數")
     return frames
 
 
@@ -836,7 +836,7 @@ def _block_lines(block: dict[str, Any], n: int) -> list[str]:
     out += [f"@{key}" for key in ("continue", "relay", "passthrough") if block[key]]
     if block["transition"]:
         if block["transition"] not in range(CROSSFADE_RANGE[0], CROSSFADE_RANGE[1] + 1):
-            raise _field_error(f"{where}.transition", "疊化影格數要是 2–48 的整數", n)
+            raise _field_error(f"{where}.transition", "疊化幀數要是 2–48 的整數", n)
         out.append(f"@transition crossfade,frames={int(block['transition'])}")
     out += _shared_lines(block, n)
     if block["split"]:

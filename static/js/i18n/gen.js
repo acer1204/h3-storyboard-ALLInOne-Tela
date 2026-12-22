@@ -119,7 +119,7 @@ export default {
   "gen.live.wait": "等第 1 步", "gen.live.unsupported": "目前的引擎不支援採樣預覽", "gen.live.switch": "顯示採樣預覽", "gen.live.switchNote": "只影響畫面，不影響生成。",
   "gen.job.queued": "排隊中", "gen.job.preparing": "準備中", "gen.job.submitting": "送出中", "gen.job.running": "生成中", "gen.job.joining": "合併中", "gen.job.done": "完成", "gen.job.reused": "沿用", "gen.job.error": "失敗", "gen.job.canceled": "已取消",
   "gen.job.loading": "載入模型中，可能要幾分鐘", "gen.job.canceling": "正在取消", "gen.job.ahead": "排隊中，前面還有 {n} 個", "gen.job.blocks": "{n}/{m} 塊", "gen.job.stage": "階段 {n}/{m}", "gen.job.step": "採樣 {n}/{m}",
-  "gen.job.spent": "已用 {time}", "gen.job.eta": "還要約 {time}", "gen.job.cancel": "取消生成", "gen.job.unqueue": "取消排隊", "gen.job.cancelAsk": "取消這次生成？", "gen.job.cancelText": "正在算的這一段不會留下，已完成的片段會保留。", "gen.job.goOn": "繼續生成",
+  "gen.job.spent": "已用 {time}", "gen.job.eta": "還要約 {time}", "gen.job.cancel": "取消生成", "gen.job.unqueue": "取消排隊", "gen.job.cancelAsk": "取消這次生成？", "gen.job.cancelText": "正在算的部分不會留下，已完成的片段會保留。", "gen.job.goOn": "繼續生成",
   "gen.wait.comfy_offline": "等待 ComfyUI 連線", "gen.wait.foreign": "等 ComfyUI 做完別的任務", "gen.wait.llm": "等 AI 寫完提示詞",
   "gen.act.download": "下載", "gen.act.save": "存到 output", "gen.act.saved": "已存到 {path}", "gen.act.seed": "用這個種子", "gen.act.seedDone": "種子已固定為 {n}", "gen.act.again": "換種子再做一次", "gen.act.tail": "尾幀接續",
   "gen.act.tailName": "尾幀", "gen.act.tailDone": "最後一幀已放到圖片 {n} 並設為首幀。動作不會延續，請在提示詞寫明接下來怎麼動。", "gen.act.compare": "比較", "gen.act.comparePick": "選另一個結果來比較", "gen.act.apply": "套用當時的設定", "gen.act.open": "在歷史開啟", "gen.act.retry": "再試一次",

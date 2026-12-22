@@ -1,9 +1,12 @@
 """8.4: one job from the click to the history."""
 from __future__ import annotations
 
+import shutil
+import threading
 import time
+from unittest import mock
 
-from .base import AppCase, module, needs_ffmpeg, wait
+from .base import AppCase, md_text, module, needs_ffmpeg, wait
 from .parallel import load_tests
 
 JOB_KEYS = {"id", "rev", "idem", "ws", "kind", "title", "state", "wait", "created", "started", "ended", "draft", "confirm",
@@ -175,15 +178,17 @@ class SingleJobs(JobCase):
         self.assertEqual(self.wait_job(job_id)["state"], "done")
 
     def test_progress_and_live_preview(self) -> None:
-        self.fake.step_s = 0.05
+        self.fake.step_s = 0.25                             # like the plugin, the fake removes each picture after its step
         self.fake.script({"do": "hang", "at": "save"})
         job_id = self.submit(self.t2v())["id"]
         self.wait_job(job_id, "running")
         progress = wait(lambda: (p := self.job(job_id)["progress"]) and p["state"] == "save" and p, what="save state")
         self.assertEqual({"block", "state", "label", "detail", "sub", "overall", "step", "steps", "since", "eta_s", "preview",
                           "white"}, set(progress))
+        # the pictures are fetched aside: the last one may come a moment after the state
+        progress = wait(lambda: (p := self.job(job_id)["progress"]) and p["preview"]["kind"] == "clear" and p, what="the last picture")
         self.assertGreater(progress["preview"]["tick"], 0)
-        self.assertEqual((progress["preview"]["kind"], progress["preview"]["steps"]), ("clear", 8))
+        self.assertEqual((progress["state"], progress["preview"]["steps"]), ("save", 8))
         reply = self.http.get(f"/api/jobs/{job_id}/preview?v={progress['preview']['tick']}")
         self.assertEqual((reply.status, reply.headers["content-type"]), (200, "video/mp4"))
         self.assertIn("no-store", reply.headers["cache-control"])
@@ -221,6 +226,49 @@ class SingleJobs(JobCase):
         self.assertEqual((reply.status, reply.json["file"]["src"]), (200, "output"), reply)
         self.assertTrue((self.fake.output / reply.json["file"]["path"]).is_file())
         self.assertTrue(self.job(job["id"])["results"][0]["saved"])
+
+    def test_two_clicks_save_one_file(self) -> None:
+        job = self.wait_job(self.submit(self.t2v(form={"output": {"save": False}}))["id"], "done")
+        real, answers = shutil.copyfile, []
+
+        def slow(*args, **kw):
+            time.sleep(0.3)                                 # the second click comes during the copy
+            return real(*args, **kw)
+
+        def click() -> None:
+            answers.append(self.http.post(f"/api/jobs/{job['id']}/save", {"uid": job["results"][0]["uid"]}).json["file"])
+
+        with mock.patch.object(module("jobs").shutil, "copyfile", slow):
+            threads = [threading.Thread(target=click) for _ in range(2)]
+            [t.start() for t in threads]
+            [t.join() for t in threads]
+        self.assertEqual(answers[0], answers[1])
+        self.assertEqual(len(list(self.fake.output.rglob("*.mp4"))), 1)
+
+    def test_the_last_event_shows_the_newest_state(self) -> None:
+        """Two threads change a job; the feed keeps only the last row, so it must not be the older one."""
+        job_id = self.wait_job(self.submit(self.t2v())["id"], "done")["id"]
+        bus, history = self.app.bus, self.app.jobs.history
+        real, first, go = bus.publish, threading.Event(), threading.Event()
+
+        def publish(kind, data, key=None):
+            if kind == "job" and data["fav"] and not data["rating"]:
+                first.set()
+                go.wait(5)
+            real(kind, data, key)
+
+        with mock.patch.object(bus, "publish", publish):
+            one = threading.Thread(target=history.patch, args=(job_id, {"fav": True}))
+            two = threading.Thread(target=history.patch, args=(job_id, {"rating": 5}))
+            one.start()
+            first.wait(5)
+            two.start()
+            two.join(0.5)
+            go.set()
+            one.join()
+            two.join()
+        row = [e["data"] for e in bus.since(0, bus.boot)[2] if e["type"] == "job" and e["data"]["id"] == job_id][-1]
+        self.assertEqual((row["rev"], row["rating"]), (self.job(job_id)["rev"], 5))
 
     def test_queue_order_and_clear(self) -> None:
         self.fake.script("hang")
@@ -274,16 +322,23 @@ class History(JobCase):
 
     def test_list_edit_filter(self) -> None:
         self.assertEqual([r["id"] for r in self.history()], self.ids[::-1])
-        change = {"fav": True, "rating": "up", "tags": ["好"], "note": "筆記", "title": "標題"}
+        change = {"fav": True, "rating": 5, "tags": ["好"], "note": "筆記", "title": "標題"}
         reply = self.http.patch(f"/api/history/{self.ids[1]}", change)
-        self.assertEqual((reply.status, reply.json["fav"], reply.json["rating"]), (200, True, "up"), reply)
-        for query in ("?fav=1", "?rating=up", "?tag=好", "?q=標題"):
+        self.assertEqual((reply.status, reply.json["fav"], reply.json["rating"]), (200, True, 5), reply)
+        for query in ("?fav=1", "?rating=5", "?tag=好", "?q=標題"):
             self.assertEqual([r["id"] for r in self.history(query)], [self.ids[1]], query)
         self.assertEqual(self.http.patch(f"/api/history/{self.ids[1]}", {"rating": "sideways"}).status, 400)
         page = self.http.get("/api/history?limit=2").json
         self.assertEqual((len(page["rows"]), page["more"]), (2, True))
         rest = self.http.get(f"/api/history?limit=2&before={page['rows'][-1]['created']}").json
         self.assertEqual([r["id"] for r in rest["rows"]], [self.ids[0]])
+        self.assertEqual(self.http.get("/api/history?before=²").status, 400)
+
+    def test_search_the_seed_of_a_long_md(self) -> None:
+        draft = self.md_draft(md_text("0-1", "1-2", header="@aspect 16:9\n" + "# 筆記\n" * 3000),
+                              cards={"image:1": self.picture()}, seed={"mode": "fixed", "value": 987654321})
+        job_id = self.wait_job(self.submit(draft)["id"], "done")["id"]
+        self.assertEqual([r["id"] for r in self.history("?q=987654321")], [job_id])
 
     def test_match_a_file(self) -> None:
         result = self.job(self.ids[0])["results"][0]
@@ -305,6 +360,22 @@ class History(JobCase):
         self.assertEqual((reply.json["restored"], reply.json["failed"]), ([entries[0]["id"]], []))
         self.assertTrue(video.is_file())
         self.assertIn(self.ids[0], [r["id"] for r in self.history()])
+
+    def test_nothing_starts_while_it_is_deleted(self) -> None:
+        """The files go first; a change in this moment would leave a job without its files."""
+        trash, real, codes = self.app.trash, self.app.trash.put, []
+
+        def put(*args, **kw):
+            answer = real(*args, **kw)
+            codes.append(self.http.patch(f"/api/history/{self.ids[0]}", {"fav": True}).status)
+            codes.append(self.http.post("/api/history/delete", {"ids": [self.ids[0]]}).status)
+            return answer
+
+        with mock.patch.object(trash, "put", put):
+            reply = self.http.post("/api/history/delete", {"ids": [self.ids[0]], "files": True})
+        self.assertEqual((reply.status, codes), (200, [409, 409]), reply)
+        self.assertEqual(self.http.get(f"/api/jobs/{self.ids[0]}").status, 404)
+        self.assertEqual(len(self.http.get("/api/trash").json["entries"]), 1)
 
     def test_delete_keeps_files_by_default(self) -> None:
         video = self.fake.output / self.job(self.ids[0])["results"][0]["video"]["path"]
@@ -347,3 +418,7 @@ class Explain(AppCase):
             self.assertEqual(set(out), {"code", "title", "advice", "raw"})
             self.assertTrue(out["code"] and out["title"])
         self.assertEqual(explain("torch.OutOfMemoryError: CUDA out of memory")["code"], "oom")
+        self.assertEqual(explain("CUDA OOM")["code"], "oom")
+        self.assertEqual(explain("OSError: [WinError 1455] 页面文件太小")["code"], "ram")
+        self.assertEqual(explain("tela 生成失败：bad value in: slow camera zoom")["code"], "engine_failed")
+        self.assertEqual(explain("tela 生成失败：step 14553")["code"], "engine_failed")

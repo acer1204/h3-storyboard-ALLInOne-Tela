@@ -211,7 +211,7 @@
   .pr-tools .btn{flex:1 1 auto;justify-content:center;padding-left:9px;padding-right:9px}
   .pr-tools>.btn:last-child{flex:0 0 44px;padding-left:0;padding-right:0}
   .pr-pair{flex:1 1 auto}
-  .pr-caret.btn{flex:0 0 36px}
+  .pr-caret.btn{flex:0 0 40px}
   .pr-line{grid-template-columns:18px 1fr 86px 40px;grid-template-areas:"n who l k" "t t t t";row-gap:6px;padding-bottom:9px}
   .pr-line>:nth-child(1){grid-area:n}.pr-line>:nth-child(2){grid-area:who}.pr-line>:nth-child(3){grid-area:t}.pr-line>:nth-child(4){grid-area:l}.pr-line>:nth-child(5){grid-area:k}
   .pr-kv{grid-template-columns:1fr;gap:0;padding:5px 0}

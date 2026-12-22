@@ -1,6 +1,10 @@
 """about, config, settings, drafts, events (B1)."""
 from __future__ import annotations
 
+import importlib
+import json
+from unittest import mock
+
 from .base import REPO, AppCase, deep, module
 from .parallel import load_tests
 
@@ -88,6 +92,18 @@ class Core(AppCase):
         reset = self.http.post("/api/drafts/t2v/reset", {"base_rev": self.rev("t2v")})
         self.assertEqual((reset.status, reset.json["draft"]["form"]["prompt"]), (200, ""))
 
+    def test_a_hostile_body_is_refused_and_not_kept(self) -> None:
+        """A parameter set nested too deeply was saved, and every later answer with the settings failed."""
+        sets = '{"set":{"param_sets":[{"name":"n","ws":"t2v","form":{"a":%s},"models":{},"loras":[],"recipe":""}]}}'
+        huge = '{"set":{"lora_must":{"loras":[{"lora":"x","strength":%s}],"words":""}}}'
+        for body in (sets % ("[" * 900 + "]" * 900), huge % ("1" + "0" * 400)):
+            reply = self.http.call("PATCH", "/api/settings", raw=body.encode())
+            self.assertEqual((reply.status, reply.code), (400, "bad_json"), reply)
+        reply = self.http.call("PATCH", "/api/settings", raw=(sets % ("[" * 50 + "]" * 50)).encode())
+        self.assertEqual(reply.status, 200, reply)
+        for path in ("/api/settings", "/api/drafts"):
+            self.assertEqual(self.http.get(path).status, 200, path)
+
     def test_param_default(self) -> None:
         sets = [{"id": "p1", "name": "n", "ws": "t2v", "form": {"seconds": 7}, "models": {}, "loras": [], "recipe": ""}]
         rev = self.http.get("/api/settings").json["rev"]
@@ -131,6 +147,17 @@ class Core(AppCase):
 
 class SecondInstance(AppCase):
     comfy = False
+
+    def test_second_start_opens_the_page_on_the_port_of_the_config(self) -> None:
+        server = importlib.import_module("server")          # our own start script beside the package
+        values = json.loads(self.config_path.read_text(encoding="utf-8"))
+        self.config_path.write_text(json.dumps({**values, "port": 45671}), encoding="utf-8")
+        args = ["--open", "--config", str(self.config_path), "--data", str(self.tmp / "data")]
+        with mock.patch.object(server, "already_running", return_value=True) as asked, \
+                mock.patch.object(server.webbrowser, "open") as opened, self.assertRaises(SystemExit):
+            server.main(args)
+        asked.assert_called_once_with(45671)
+        opened.assert_called_once_with("http://127.0.0.1:45671/")
 
     def test_locked_data_folder(self) -> None:
         import subprocess

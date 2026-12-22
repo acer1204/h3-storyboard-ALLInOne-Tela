@@ -160,6 +160,9 @@ class Validator(AppCase):
         english = six_sections()
         body = re.sub(r"[\u4e00-\u9fff，。、；：]+", " she walks slowly through the bright room ", english)
         self.assertIn("S14", self.errors(body))
+        self.assertNotIn("S14", [w["code"] for w in self.check(six_sections())["warnings"]])
+        mixed = self.check(re.sub(r"summary:\n.*", "summary:\n[video editing] The dancer keeps moving through the same bright room.", six_sections()))
+        self.assertIn("S14", [w["code"] for w in mixed["warnings"]], "one English section among Chinese ones")
         found = self.check(six_sections().replace("光线柔和", "光線柔和，臉部發光"))
         self.assertIn("光线柔和，脸部发光", found["text"])
 
@@ -395,6 +398,24 @@ class PromptJobs(PromptCase):
         repair = self.llm.requests[-1]["messages"]
         self.assertEqual([m["role"] for m in repair][-2:], ["assistant", "user"])
         self.assertRegex(fake_llm._text(repair[-1]["content"]), "<d>|台词|台詞")
+
+    def test_english_sentences_are_repaired_once_and_never_block(self) -> None:
+        for stubborn in (False, True):
+            calls = []
+
+            def answer(body: dict):
+                if fake_llm.schema_of(body):
+                    return None
+                calls.append(1)
+                text = fake_llm.auto(body)
+                return text if len(calls) > 1 and not stubborn else \
+                    re.sub(r"(overall_soundscape:\n).*", r"\1The waves keep rolling softly on the shore.", text)
+
+            self.llm.answers = answer
+            unit = self.write(self.t2v("", ai={"wish": f"海邊 {stubborn}"}))["units"][0]
+            self.assertEqual((len(calls), unit["state"], unit["errors"]), (2, "warn" if stubborn else "ok", []))
+            self.assertIn("简体中文", fake_llm._text(self.llm.requests[-1]["messages"][-1]["content"]))
+        self.llm.answers = None
 
     def test_at_most_two_repairs_then_the_user_decides(self) -> None:
         self.llm.answers = lambda body: None if fake_llm.schema_of(body) else "只有一句话"

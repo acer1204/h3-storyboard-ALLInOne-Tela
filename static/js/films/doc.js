@@ -44,6 +44,12 @@ export function setRange(blocks, i, start, end, push) {
   }
   return { blocks: list };
 }
+/** Is this error only "no prompt yet"? Such a block waits for its text; nothing is wrong with it. */
+export function isUnwritten(doc, block, line) {
+  const b = doc.blocks.find((x) => x.n === block);
+  return !!b && !b.passthrough && !b.prompt.trim() && b.end > b.start && line === b.line;
+}
+
 const trimSplit = (b) => ({ ...b, split: (b.split || []).filter((x) => x > b.start + 0.01 && x < b.end - 0.01) });
 
 export function insertAfter(blocks, i, seconds = 5) {

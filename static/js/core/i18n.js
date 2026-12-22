@@ -1,6 +1,6 @@
 // Texts by key. Each owner has one dictionary in /static/js/i18n/. They are loaded before any
 // module that imports t() runs (top-level await), so t() is safe at module level.
-const FILES = ["shell", "gen", "prompt", "films", "records"];
+const FILES = ["shell", "gen", "prompt", "films", "records", "experience"];
 const dict = Object.create(null);
 const reported = new Set();
 

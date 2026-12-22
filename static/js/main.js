@@ -155,7 +155,10 @@ document.addEventListener("keydown", (e) => {
   if (e.isComposing || layerCount()) return;
   if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
     e.preventDefault();
-    if (!e.repeat) window.dispatchEvent(new CustomEvent("h3:submit"));
+    if (e.repeat) return;
+    const at = document.activeElement;
+    if (at?.matches?.("input,textarea")) { at.blur(); at.focus({ preventScroll: true }); }      // a field that saves on "change" counts too
+    window.dispatchEvent(new CustomEvent("h3:submit"));
   } else if (e.altKey && !e.ctrlKey && !e.metaKey && /^Digit[1-4]$/.test(e.code)) {
     e.preventDefault();
     router.go("gen", router.GEN[Number(e.code.slice(5)) - 1]);

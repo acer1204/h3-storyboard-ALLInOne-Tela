@@ -37,11 +37,11 @@ export function mountJoin(el, { ws }) {
   return { unmount() { s.end(); if (cards) cards.unmount(); el.replaceChildren(); } };
 }
 
-/** Sticky bar with 生成. reason() gives the text why it cannot start, "" = ready. */
-export function mountBar(el, { ws, reason, title }) {
+/** Sticky bar with 生成. reason() gives the text why it cannot start, "" = ready. before() writes waiting edits; false stops. */
+export function mountBar(el, { ws, reason, title, before = async () => true }) {
   const s = scope();
   const start = E("button", { type: "button", class: "btn fm-go", on: { click: run } }, t("films.run.go"));
-  const look = E("button", { type: "button", class: "btn ghost", on: { click: () => preview(ws) } }, t("films.run.preview"));
+  const look = E("button", { type: "button", class: "btn ghost", on: { click: async () => { if (await before()) preview(ws); } } }, t("films.run.preview"));
   const why = E("span", { class: "hint fm-why", role: "status", id: `fm-why-${ws}` });
   const chip = E("span", { class: "fm-chipbox" });
   start.setAttribute("aria-describedby", why.id);
@@ -66,10 +66,12 @@ export function mountBar(el, { ws, reason, title }) {
   }
   async function run() {
     if (running) return null;
-    const x = text();
-    if (x) { toast(x, { kind: "warn" }); return null; }
-    running = true; draw();
+    running = true;
     try {
+      if (!(await before())) return null;
+      const x = text();
+      if (x) { toast(x, { kind: "warn" }); return null; }
+      draw();
       const r = await busy(start, submit(ws, { title: title ? title() : undefined }));
       return r;
     } catch (e) { toast(errText(e), { kind: "error" }); return null; } finally { running = false; draw(); }
