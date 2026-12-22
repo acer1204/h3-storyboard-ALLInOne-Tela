@@ -11,9 +11,10 @@ let looped = true;
 
 /**
  * items: [{file, kind: "video"|"image", caption, offset}]; time of an item = main.currentTime + offset.
+ * jump() adds choices of the caller to the row of views: {list: [[id, label]], on, go(id)}; with `on` they are the only ones.
  * play({from, to}) plays only that part of the main item.
  */
-export function mountPlayer(el, { items = [], main = 0, view = "side", onView } = {}) {
+export function mountPlayer(el, { items = [], main = 0, view = "side", onView, jump = null } = {}) {
   ensureCss();
   const panes = h("div", { class: "g-panes", tabindex: 0, role: "group", "aria-label": t("gen.pl.area") });
   const knob = h("button", { type: "button", class: "g-wipe", role: "slider", "aria-label": t("gen.pl.wipe"), "aria-valuemin": 0, "aria-valuemax": 100 }, h("i"));
@@ -120,10 +121,13 @@ export function mountPlayer(el, { items = [], main = 0, view = "side", onView } 
       else freeVideo(p.vid);
     });
     setWipe(wipe);
-    const o = options();
+    const j = jump?.() || null;
+    const o = j?.on ? j.list : [...options(), ...(j?.list || [])];
+    const on = j?.on || cur;
     views.hidden = o.length < 2;
     views.replaceChildren(...o.map(([id, label]) => h("button", {
-      type: "button", role: "radio", "aria-checked": id === cur, class: id === cur ? "on" : "", onclick: () => {
+      type: "button", role: "radio", "aria-checked": id === on, class: id === on ? "on" : "", onclick: () => {
+        if (j?.list.some((x) => x[0] === id)) { j.go(id); return; }
         want = id;
         arrange();
         if (playing()) others().forEach((p) => follow(p, true));

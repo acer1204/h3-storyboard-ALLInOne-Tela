@@ -98,11 +98,11 @@ export function openJoin(files = []) {
     }
     const infos = clips.map((c) => c.info).filter(Boolean);
     const total = infos.reduce((s, x) => s + (x.duration || 0), 0);
-    const words = [t('records.join.total', { n: clips.length, time: fmtDur(total) })];
+    const words = clips.length ? [t('records.join.total', { n: clips.length, time: fmtDur(total) })] : [];
     if (new Set(infos.map((x) => `${x.w}x${x.h}`)).size > 1) words.push(t('records.join.mixed', { size: `${infos[0].w}×${infos[0].h}` }));
     if (sound === 'keep' && infos.some((x) => !x.has_audio) && infos.some((x) => x.has_audio)) words.push(t('records.join.silent'));
     const bad = clips.some((c) => c.error);
-    if (clips.length < 2) words.push(t('records.join.need_two'));
+    if (clips.length < 2) words.push(t(clips.length ? 'records.join.need_two' : 'records.join.start'));
     else if (clips.length > 200) words.push(t('records.join.too_many'));
     else if (bad) words.push(t('records.join.bad_clip'));
     txt(note, words.join(' '));

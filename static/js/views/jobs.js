@@ -6,7 +6,7 @@ import { t } from '../core/i18n.js';
 import { s2t } from '../core/s2t.js';
 import { ask, menu, popover } from '../core/ui.js';
 import {
-  ACTIVE, RUNNING, btn, txt, show, setBadge, stateText, badgeClass, wsName, jobTitle, sizeText, jobPart, stageText, previewText,
+  ACTIVE, RUNNING, btn, txt, show, setBadge, stateText, badgeClass, jobWsName, jobTitle, fileTitle, onNames, sizeText, jobPart, stageText, previewText,
   canResume, setPoster, hoverPlay, posterClicks, openViewer, emptyBox, downloadLink, openHash, when, tookText,
 } from '../records/common.js';
 import { run, cancelJob, jobMenu, rerun, resume, joinJob } from '../records/actions.js';
@@ -20,7 +20,7 @@ export function mount(el) {
   const root = h('div', { class: 'rc rc-jobs' });
   const head = h('div', null, h('h1', { class: 'vh' }, t('records.jobs.title')), h('p', { class: 'vs' }, t('records.jobs.sub')));
   const stopAll = btn(t('records.stop_all'), { icon: 'stop', onclick: askStop });
-  const clearDone = btn(t('records.clear_done'), { icon: 'check', onclick: () => run(() => post('/api/jobs/clear', {})) });
+  const clearDone = btn(t('records.clear_done'), { icon: 'x', onclick: () => run(() => post('/api/jobs/clear', {})) });
   const bell = btn(t('records.notify.title'), { icon: 'bell', onclick: () => popover(bell, notifyBox()) });
   const count = h('span', { class: 'status', role: 'status' });
   const hint = h('div', { class: 'rc-note', role: 'status' });
@@ -31,8 +31,8 @@ export function mount(el) {
   const done = h('div', { class: 'rc-grid' });
   const none = h('div', null);
   const tasks = h('div', null);
-  root.append(head, h('div', { class: 'panel' }, h('div', { class: 'row rc-tools' }, stopAll, clearDone, bell, count), hint, active, waitHead, waiting, none), tasks,
-    h('div', { class: 'panel rc-donebox' }, doneHead, done));
+  root.append(head, h('div', { class: 'panel' }, h('div', { class: 'row rc-tools' }, stopAll, bell, count), hint, active, waitHead, waiting, none), tasks,
+    h('div', { class: 'panel rc-donebox' }, h('div', { class: 'row rc-head2' }, doneHead, h('span', { class: 'rc-gap' }), clearDone), done));
   el.append(root);
   const taskBox = mountTasks(tasks);
   const live = new Map();
@@ -80,7 +80,7 @@ export function mount(el) {
     txt(e.title, jobTitle(row));
     e.title.href = `#/history/${row.id}`;
     setBadge(e.badge, row);
-    txt(e.sub, [wsName(row.ws), row.seed != null ? t('records.seed_n', { n: row.seed }) : '', ...sizeText(row)].filter(Boolean).join(' · '));
+    txt(e.sub, [jobWsName(row), row.seed != null ? t('records.seed_n', { n: row.seed }) : '', ...sizeText(row)].filter(Boolean).join(' · '));
     const detail = p && p.detail ? s2t(p.detail) : '';
     const steps = p && p.steps ? t('records.stage_n', { n: p.step, total: p.steps }) : '';
     txt(e.stage, [stageText(row) || (row.wait ? '' : stateText(row)), detail, steps].filter(Boolean).join(' · '));
@@ -181,7 +181,7 @@ export function mount(el) {
       pic: h('div', { class: 'rc-poster', tabindex: '0', role: 'button' }), tag: h('span', { class: 'rc-tag' }), dot: h('i', { class: 'rc-dot' }),
       cap: h('a', { class: 'rc-cap' }), sub: h('div', { class: 'rc-cap2' }), err: h('div', { class: 'rc-err' }), foot: h('div', { class: 'rc-foot2' }),
     };
-    const play = (full) => (cur.final ? openViewer([{ file: cur.final, title: jobTitle(cur), sub: sizeText(cur).join(' · '), name: `${jobTitle(cur)}.mp4` }], 0, { fullscreen: full }) : openHash('history', cur.id));
+    const play = (full) => (cur.final ? openViewer([{ file: cur.final, title: jobTitle(cur), sub: sizeText(cur).join(' · '), name: `${fileTitle(cur)}.mp4` }], 0, { fullscreen: full }) : openHash('history', cur.id));
     const playBtn = btn(t('records.play'), { icon: 'play', only: true, kind: '', onclick: () => play(false) });
     playBtn.classList.add('rc-play');
     e.play = playBtn;
@@ -200,7 +200,7 @@ export function mount(el) {
     setPoster(e.pic, row.thumb || row.final, {});
     e.pic.setAttribute('aria-label', jobTitle(row));
     show(e.play, !!row.final);
-    txt(e.tag, `${stateText(row)} · ${wsName(row.ws)}`);
+    txt(e.tag, `${stateText(row)} · ${jobWsName(row)}`);
     e.dot.className = `rc-dot ${badgeClass(row)}`;
     txt(e.cap, jobTitle(row));
     e.cap.href = `#/history/${row.id}`;
@@ -216,9 +216,9 @@ export function mount(el) {
     clear(e.foot);
     if (canResume(row)) e.foot.append(btn(t('records.resume'), { icon: 'play', title: t('records.resume_at', { n: row.next }), onclick: () => resume(row.id) }));
     else if (row.film_state === 'error') e.foot.append(btn(t('records.join_short'), { icon: 'join', title: t('records.join_own'), onclick: () => joinJob(row.id) }));
-    else if (row.state === 'error' || row.state === 'canceled') e.foot.append(btn(t('records.again_short'), { icon: 'refresh', title: t('records.again'), onclick: () => rerun(row.id, row.state === 'error' ? 'same' : 'new') }));
+    else if (row.state === 'error' || row.state === 'canceled') e.foot.append(btn(t('records.try_again'), { icon: 'refresh', onclick: () => rerun(row.id, 'same') }));
     e.foot.append(h('span', { class: 'rc-gap' }));
-    if (row.final) e.foot.append(downloadLink(row.final, `${jobTitle(row)}.${row.final.path.split('.').pop()}`, { only: true }));
+    if (row.final) e.foot.append(downloadLink(row.final, `${fileTitle(row)}.${row.final.path.split('.').pop()}`, { only: true }));
     const more = btn(t('records.menu'), { icon: 'more', only: true, onclick: () => menu(more, jobMenu(row, { onCompare: compareWith }).filter((m) => m.id !== 'del')) });
     e.foot.append(more, btn(t('records.hide'), { icon: 'x', only: true, onclick: () => run(() => del(`/api/jobs/${row.id}`)) }));
     if (had) e.foot.querySelector('button,a')?.focus();
@@ -255,7 +255,7 @@ export function mount(el) {
       txt(e.title, jobTitle(r));
       e.title.href = `#/history/${r.id}`;
       setBadge(e.badge, r);
-      txt(e.sub, [wsName(r.ws), r.blocks > 1 ? t('records.n_blocks', { n: r.blocks }) : '', ...sizeText(r)].filter(Boolean).join(' · '));
+      txt(e.sub, [jobWsName(r), r.blocks > 1 ? t('records.n_blocks', { n: r.blocks }) : '', ...sizeText(r)].filter(Boolean).join(' · '));
       e.up.disabled = i === 0;
       e.down.disabled = i === wait.length - 1;
       e.stop.disabled = !!r.cancel;
@@ -264,16 +264,14 @@ export function mount(el) {
     show(waitHead, wait.length > 0);
     txt(waitHead, t('records.waiting_head', { n: wait.length }));
     show(done.parentElement, finished.length > 0);
-    txt(doneHead, t(matchMedia('(hover: none)').matches ? 'records.done_head_touch' : 'records.done_head', { n: finished.length }));
-    stopAll.disabled = !running.length && !wait.length;
-    stopAll.title = stopAll.disabled ? t('records.nothing_active') : '';
-    clearDone.disabled = !finished.length;
-    clearDone.title = clearDone.disabled ? t('records.nothing_done') : '';
-    txt(count, t('records.count', { all: running.length + wait.length + finished.length, run: running.length, wait: wait.length }));
+    txt(doneHead, t('records.done_head', { n: finished.length }));
+    const busy = running.length + wait.length > 0;
+    show(stopAll, busy);
+    txt(count, busy ? t('records.count', { run: running.length, wait: wait.length }) : '');
     const lines = [];
     if (sget('online') === false) lines.length = 0;                       // the strip above the page says it
     else if (status.comfy && !status.comfy.online) lines.push(t('records.comfy_offline'));
-    else if (status.comfy && status.comfy.foreign > 0) lines.push(t('records.foreign', { n: status.comfy.foreign }));
+    else if (status.comfy && status.comfy.foreign > 0 && wait.length) lines.push(t('records.foreign', { n: status.comfy.foreign }));
     txt(hint, lines.join(' '));
     show(hint, lines.length > 0);
     clear(none);
@@ -285,6 +283,7 @@ export function mount(el) {
 
   draw();
   const offs = ['jobs', 'order', 'status', 'online'].map((k) => son(k, draw));
+  offs.push(onNames(draw));
   const timer = setInterval(() => { for (const c of active.children) clock(c); }, 1000);
   return {
     unmount() {

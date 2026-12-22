@@ -9,7 +9,7 @@ import * as check from "../core/check.js";
 import { go } from "../core/router.js";
 import { menu, toast, ask, sheet, longPress, busy } from "../core/ui.js";
 import { icon } from "../core/icons.js";
-import { tagOf, fixAliases, tokens, splitParts, tradCount, hanCount, isEnglish } from "./syntax.js";
+import { tagOf, fixAliases, tokens, splitParts, tradCount, hasSections, SECTIONS, hanCount, isEnglish } from "./syntax.js";
 import { LANGS } from "./vocab.js";
 import { btn, lock, sw, seg, note, isFrame, errText, withOwnSound } from "./bits.js";
 import { cardThumb, kindLabel, sortKeys } from "./editor.js";
@@ -17,8 +17,8 @@ import { mountBody, windowsOf } from "./windows.js";
 import { openTemplates } from "./templates.js";
 import { openFill } from "./fill.js";
 import { openLooks, writeLooks, hasLook } from "./looks.js";
-import { mountAI } from "./ai.js";
-import { startPromptJob, findings, copyText } from "./job.js";
+import { mountAI, startWriting } from "./ai.js";
+import { findings, copyText } from "./job.js";
 
 const GEN = ["multi", "replace", "fl", "t2v"];
 const MINE = /^(form\.(prompt|neg|auto_fill|looks)|ai\b)/;
@@ -26,7 +26,7 @@ const LANG_KEY = "h3tela.promptLang";
 
 // ---- actions of the checks (8.2) that belong to this module ----
 async function rewrite(ws) {
-  const id = await startPromptJob("single", ws);
+  const id = await startWriting(ws);
   if (id) window.dispatchEvent(new CustomEvent("h3:focus", { detail: { ws, field: "ai", block: null } }));
   return !!id;
 }
@@ -117,6 +117,7 @@ export function mountPrompt(el, { ws }) {
 
   // ---- parts of the panel ----
   const stale = h("div", { class: "pr-stale" });
+  const heads = h("p", { class: "hint pr-heads", hidden: true });          // the fixed English headings, explained while they are there
   const tags = h("div", { class: "pr-tags", role: "group", "aria-label": t("prompt.tags") });
   const tagHint = h("p", { class: "hint" });
   const parts = h("div", { class: "pr-win" });
@@ -140,11 +141,11 @@ export function mountPrompt(el, { ws }) {
   negBox.open = !!d().form.neg;
 
   const panel = h("section", { class: "panel pr-panel" },
-    h("div", { class: "pr-head" }, h("h3", null, t("prompt.title")), count, h("span", { class: "pr-grow" }),
+    h("div", { class: "pr-head" }, h("h3", null, t("prompt.step2")), count, h("span", { class: "pr-grow" }),
       h("div", { class: "row pr-tools" }, tpl, h("span", { class: "pr-pair" }, say, sayMore), test, zhB, more)),
-    stale, tags, tagHint, parts, bodyHost, zhPane, issues, result, fillRow, negBox);
-  el.append(panel);
+    h("p", { class: "hint pr-what" }, t("prompt.what")), stale, tags, tagHint, parts, heads, bodyHost, zhPane, issues, result, fillRow, negBox);
   const ai = mountAI(el, { ws });
+  el.append(panel);
 
   // ---- whole text ----
   function setWhole(text) {
@@ -216,7 +217,7 @@ export function mountPrompt(el, { ws }) {
   function drawTags() {
     const map = cards();
     tags.hidden = !map || !map.size;
-    tagHint.textContent = !map ? t(d().form.mode === "fl" ? "prompt.tag.fl" : "prompt.tag.t2v") : map.size ? "" : t("prompt.tag.none");
+    tagHint.textContent = !map ? "" : t(map.size ? "prompt.tag.how" : "prompt.tag.none");
     tagHint.hidden = !tagHint.textContent;
     if (!map) return;
     keyed(tags, [...map.keys()], (k) => k, makeTag, (node, key) => node._draw(map.get(key)));
@@ -294,8 +295,12 @@ export function mountPrompt(el, { ws }) {
   };
   let issueSig = "";
   function drawIssues() {
+    const names = hasSections(prompt()) ? SECTIONS.filter((x) => new RegExp(`^[ \\t]*${x}\\s*[:：]`, "im").test(prompt())) : [];
+    const about = names.length ? `${t("prompt.heads")} ${names.map((x) => `${x} = ${t(`prompt.head.${x}`)}`).join("、")}` : "";
+    if (heads.textContent !== about) heads.textContent = about;
+    heads.hidden = !about;
     const pf = check.get(ws), all = pf?.issues || [];
-    const list = all.filter((i) => MINE.test(i.field || "") && !["prompt_empty", "prompt_stale"].includes(i.code));
+    const list = all.filter((i) => MINE.test(i.field || "") && !["prompt_empty", "prompt_stale", "wish_changed"].includes(i.code));
     const old = all.find((i) => i.code === "prompt_stale");
     const alias = isFrame(d()) ? 0 : fixAliases(prompt()).count, trad = tradCount(prompt().replace(/<d>[\s\S]*?<\/d>/g, ""));
     const sig = JSON.stringify([list, old, alias, trad >= 3]);
@@ -318,6 +323,7 @@ export function mountPrompt(el, { ws }) {
     if (frame) return;
     const why = (e?.locked || []).includes("form.auto_fill") ? e.autofill_reason || t("prompt.v.none") : "";
     fillSw.set(draft.form.auto_fill, why);
+    fillLang.el.hidden = draft.form.mode !== "replace" || !draft.form.auto_fill;
     fillLang.set(draft.form.fill_lang, draft.form.auto_fill && !why ? "" : t("prompt.fill.offWhy"));
     fillLang.el.title ||= t("prompt.fill.langHint");
     fillState.textContent = !e ? t("prompt.fill.wait") : e.autofill ? t("prompt.fill.will") : t("prompt.fill.wont", { why: e.autofill_reason || t("prompt.fill.offWhy") });
@@ -356,8 +362,7 @@ export function mountPrompt(el, { ws }) {
   }
 
   function placeholder() {
-    const ph = store.get("catalog")?.catalog?.modes?.[d().form.mode]?.ph;
-    body.placeholder(ph ? s2t(ph) : t("prompt.ph"));
+    body.placeholder(t(store.get("llm")?.configured === false ? "prompt.phOwn" : "prompt.ph"));
   }
 
   function drawCount() { count.textContent = prompt() ? t("prompt.chars", { n: [...prompt()].length }) : ""; }
@@ -380,7 +385,7 @@ export function mountPrompt(el, { ws }) {
     if (origin !== "prompt" && origin !== "ai") body.refresh();
   }));
   offs.push(check.on(ws, () => { draw(); body.refresh(); drawIssues(); }));
-  offs.push(store.on("catalog", placeholder));
+  offs.push(store.on("llm", placeholder));
   offs.push(check.watch(ws));
   const onInsert = (e) => { if (e.detail?.ws === ws) body.editor().insert(e.detail.text); };
   const onFocus = (e) => {

@@ -3,8 +3,9 @@ import { h, clear } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { sheet } from '../core/ui.js';
 import { fileUrl } from '../core/api.js';
-import { btn, loadingBox, errorBox, jobTitle, wsName, when, num, kindOf, show } from './common.js';
+import { btn, loadingBox, errorBox, jobTitle, jobWsName, when, num, kindOf, show } from './common.js';
 import { getJob } from './actions.js';
+import { presetName } from '../gen/util.js';
 
 /** Player of the generate view; null when its module cannot be loaded. */
 export async function loadPlayer() {
@@ -48,12 +49,12 @@ function facts(job) {
   const e = (job.check && job.check.effective) || {};
   const last = (job.results || [])[job.results.length - 1] || {};
   return [
-    ['mode', wsName(job.ws)],
+    ['mode', jobWsName(job)],
     ['time', when(job.created)],
     ['seed', job.seed],
     ['size', last.size || (job.check && job.check.numbers && job.check.numbers.size) || ''],
     ['seconds', last.seconds ? num(last.seconds, 2) : ''],
-    ['preset', e.preset_name || f.preset],
+    ['preset', presetName(f.preset, e.preset_name)],
     ['sampler', f.sampler || t('records.by_preset')],
     ['steps', f.steps || (job.check && job.check.numbers && job.check.numbers.steps) || t('records.by_preset')],
     ['cfg', f.cfg || (e.cfg != null ? e.cfg : '')],

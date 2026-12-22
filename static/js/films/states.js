@@ -15,6 +15,20 @@ export function jobText(row) {
 const older = new Map();        // rows that are no longer in the queue, from /api/history
 const packOf = new Map();       // job id -> pack id, a JobRow does not carry it
 
+/** Films of the history, for filmOf(). */
+export async function loadFilms() {
+  try { for (const r of (await get("/api/history?ws=md&limit=40")).rows || []) older.set(r.id, r); } catch { /* the queue alone is enough for now */ }
+}
+
+const newest = (kind) => {
+  const all = new Map(older);
+  for (const [id, r] of store.get("jobs") || []) all.set(id, r);
+  return [...all.values()].filter((r) => r.kind === kind).sort((a, b) => b.created - a.created);
+};
+
+/** Row of the newest film made of the storyboard with this md_key, or null. */
+export const filmOf = (key) => (key && newest("md").find((r) => r.md_key === key)) || null;
+
 /**
  * Follows the newest job that matches. kind "md": key is the md_key; kind "pack": key is the pack id.
  * fn(row|null) runs at once and after every change. Returns {key(value), row(), end()}.
@@ -22,18 +36,11 @@ const packOf = new Map();       // job id -> pack id, a JobRow does not carry it
 export function followJob(kind, fn) {
   let key = "", current = null, asked = "", dead = false;
 
-  const rows = () => {
-    const live = store.get("jobs");
-    const all = new Map(older);
-    if (live) for (const [id, r] of live) all.set(id, r);
-    return [...all.values()].filter((r) => r.kind === kind).sort((a, b) => b.created - a.created);
-  };
-
   function find() {
     if (dead) return;
     let hit = null;
     if (key) {
-      for (const r of rows()) {
+      for (const r of newest(kind)) {
         if (kind === "md" ? r.md_key === key : packOf.get(r.id) === key) { hit = r; break; }
         if (kind === "pack" && !packOf.has(r.id)) { askPack(r.id); }
       }

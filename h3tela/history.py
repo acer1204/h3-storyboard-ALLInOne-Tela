@@ -170,7 +170,7 @@ class History:
         """Called by the trash after the files are back."""
         job = docs.get("job")
         if not isinstance(job, dict) or not isinstance(job.get("id"), str):
-            raise ApiError(409, "wrong_state", "這個垃圾桶項目裡沒有任務紀錄")
+            raise ApiError(409, "wrong_state", "這個回收桶項目裡沒有任務紀錄")
         self.jobs.bring_back(job)
 
     def clear(self, confirm: Any) -> list[str]:

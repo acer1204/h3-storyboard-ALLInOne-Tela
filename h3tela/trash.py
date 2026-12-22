@@ -51,7 +51,7 @@ class Trash:
     def _claim(self, tid: str) -> Iterator[None]:
         with self._lock:
             if tid in self._busy:
-                raise ApiError(409, "busy", "這個回收區項目正在處理中")
+                raise ApiError(409, "busy", "這個回收桶項目正在處理中")
             self._busy.add(tid)
         try:
             yield
@@ -113,7 +113,7 @@ class Trash:
 
     def _folder(self, tid: str) -> Path:
         if not isinstance(tid, str) or not _ID.match(tid):
-            raise ApiError(404, "not_found", "回收區沒有這個項目")
+            raise ApiError(404, "not_found", "回收桶沒有這個項目")
         return self.app.store.path("trash", tid)
 
     def _ids(self) -> list[str]:
@@ -127,7 +127,7 @@ class Trash:
         self._folder(tid)
         data = self.app.store.read_json(f"trash/{tid}/manifest.json")
         if not isinstance(data, dict) or not isinstance(data.get("files"), list):
-            raise ApiError(404, "not_found", "回收區沒有這個項目，或它的紀錄已損壞")
+            raise ApiError(404, "not_found", "回收桶沒有這個項目，或它的紀錄已損壞")
         return data
 
     def list(self) -> list[dict]:
@@ -177,7 +177,7 @@ class Trash:
                         continue                                          # the copy goes with the entry
                     raise ApiError(409, "exists", f"原位置已經有另一個「{home.name}」，請先把它改名或移走")
                 if not here.is_file():
-                    raise ApiError(404, "file_gone", f"回收區裡的「{home.name}」已不在")
+                    raise ApiError(404, "file_gone", f"回收桶裡的「{home.name}」已不在")
                 todo.append((here, home))
             moved: list[tuple[Path, Path]] = []
             try:
@@ -196,7 +196,7 @@ class Trash:
                 if isinstance(error, ApiError):
                     raise
                 self.app.log.exception("trash: restore failed")
-                raise ApiError(500, "internal", "還原失敗，項目仍在回收區") from error
+                raise ApiError(500, "internal", "還原失敗，項目仍在回收桶") from error
             try:
                 self._drop(folder)
             except OSError:                                               # everything is back; the entry stays listed
@@ -226,7 +226,7 @@ class Trash:
                 try:
                     self._drop(folder)
                 except OSError as error:
-                    raise ApiError(409, "busy", "回收區有檔案正在使用中，沒有全部清掉，請稍後再試") from error
+                    raise ApiError(409, "busy", "回收桶有檔案正在使用中，沒有全部清掉，請稍後再試") from error
         self.app.bus.publish("trash", {}, "trash")
         return total
 

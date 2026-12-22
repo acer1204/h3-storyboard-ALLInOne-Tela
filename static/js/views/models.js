@@ -235,6 +235,7 @@ function tabExtras(el) {
       : h("p", { class: "hint" }, t("shell.extra.none")));
     const presets = Object.entries(c.preset_loras || {});
     clear(box).append(
+      h("p", { class: "hint", style: { margin: "0 0 14px" } }, t("shell.models.extrasText")),
       panel(t("shell.extra.presets"), t("shell.extra.presetsText"), presets.length ? table(presets.map(([want, found]) => h("tr", null,
         h("td", { class: "mono", style: { fontSize: 12 } }, want, found && found !== want ? h("div", { class: "hint", style: { margin: 0 } }, t("shell.extra.found", { name: found })) : null),
         h("td", { style: { textAlign: "right", whiteSpace: "nowrap" } }, badge(!!found), !found && h("button", { class: "iconbtn", type: "button", title: t("shell.copyName"), "aria-label": t("shell.copyName"), onclick: async () => toast((await copy(want)) ? t("shell.copied") : t("shell.copyFailed")) }, icon("copy", 14)))))) : h("p", { class: "hint" }, t("shell.extra.none"))),

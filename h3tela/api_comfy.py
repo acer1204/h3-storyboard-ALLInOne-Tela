@@ -37,10 +37,10 @@ def register(router: Router, app: Any) -> None:
         req.json()
         comfy = app.comfy
         if not app.cfg.comfy_loopback:
-            return {"ok": False, "version": "", "plugin_version": "", "message": "只支援同一台電腦上的 ComfyUI（127.0.0.1 或 localhost）"}
+            return {"ok": False, "version": "", "plugin_version": "", "message": "只支援這台電腦上的 ComfyUI（127.0.0.1 或 localhost）"}
         state = comfy.check()
         plugin = state["plugin"]
-        text = ("連不上 ComfyUI，請確認它已經啟動，網址也正確" if not state["comfy"]["online"]
+        text = ("連不上 ComfyUI。請確認它已經打開，網址也和「ComfyUI 位址」一樣" if not state["comfy"]["online"]
                 else "已連上 ComfyUI，但找不到 FeiHou Easy H3 外掛，或版本太舊" if not plugin["ok"] else "連線正常")
         return {"ok": state["comfy"]["online"] and plugin["ok"], "version": state["comfy"]["version"],
                 "plugin_version": plugin["version"], "message": text}
@@ -89,10 +89,10 @@ def register(router: Router, app: Any) -> None:
     def free_engine(req: Request) -> Any:
         req.json()
         if _busy(app):
-            raise ApiError(409, "busy", "正在生成，完成後才能清理顯示卡記憶體")
+            raise ApiError(409, "busy", "正在生成，完成後才能釋放顯示卡記憶體")
         ok, text = app.engine.free()
         if not ok and app.engine.tela()["busy"]:
-            raise ApiError(409, "busy", "正在生成，完成後才能清理顯示卡記憶體")
+            raise ApiError(409, "busy", "正在生成，完成後才能釋放顯示卡記憶體")
         app.engine.poll()
         app.comfy.publish()
         return view(req, {"ok": ok, "message": text, "status": app.comfy.status["tela"]})

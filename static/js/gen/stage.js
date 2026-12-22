@@ -1,8 +1,8 @@
 // The stage: guide, source clip, running job with live preview, result with its actions, failure.
 import { h, clear, debounce, fmtDate, fmtDur } from "../core/dom.js";
-import { t } from "../core/i18n.js";
+import { has, t } from "../core/i18n.js";
 import { get, post, fileUrl, thumbUrl } from "../core/api.js";
-import { ask, busy, copy, toast } from "../core/ui.js";
+import { ask, busy, copy, menu, toast } from "../core/ui.js";
 import { icon } from "../core/icons.js";
 import * as draft from "../core/draft.js";
 import * as events from "../core/events.js";
@@ -11,7 +11,7 @@ import { go } from "../core/router.js";
 import { mountPlayer } from "./player.js";
 import { mountLive } from "./live.js";
 import {
-  ACTIVE, FINISHED, LIMIT, LS, baseName, cardLabel, channel, clock, ensureCss, errText, filled, freeVideo, isRef, jobsOf, num, refKey, sec,
+  ACTIVE, FINISHED, LIMIT, LS, baseName, cardLabel, channel, clock, ensureCss, errText, filled, freeVideo, isRef, jobsOf, num, presetText, refKey, sec,
   setVideo, span, zh,
 } from "./util.js";
 
@@ -21,7 +21,8 @@ const readView = () => { try { return localStorage.getItem(VIEW) || ""; } catch 
 const saveView = (v) => { try { localStorage.setItem(VIEW, v); } catch { /* private window */ } };
 const isActive = (r) => !!r && ACTIVE.includes(r.state);
 
-export function mountStage(el, { ws, jobId = "" }) {
+/** quiet: only runs, results and failures; hidden while there is none, and video 1 stays with its timeline. */
+export function mountStage(el, { ws, jobId = "", quiet = false }) {
   ensureCss();
   const bus = channel(ws);
   const offs = [];
@@ -145,7 +146,7 @@ export function mountStage(el, { ws, jobId = "" }) {
     const o = [];
     if (active()) o.push("live");
     if (chosen()) o.push("result");
-    if (!jobId && isRef(draft.get(ws).form.mode) && draft.get(ws).cards["video:1"] && !draft.get(ws).cards["video:1"].gone) o.push("source");
+    if (!jobId && !quiet && isRef(draft.get(ws).form.mode) && draft.get(ws).cards["video:1"] && !draft.get(ws).cards["video:1"].gone) o.push("source");
     return o;
   }
   function decide() {
@@ -157,13 +158,31 @@ export function mountStage(el, { ws, jobId = "" }) {
     return o[0] || "guide";
   }
 
+  /** The result already stands beside its original: then the row below the player holds 只看原片 too. */
+  function paired() {
+    const row = chosen();
+    if (!row || jobId || !isRef(draft.get(ws).form.mode) || !options().includes("source")) return false;
+    const job = details.get(row.id)?.job;
+    if (!job) return true;
+    const all = piecesOf(job);
+    const p = all.find((x) => x.id === part) || all[0];
+    return !!p && itemsOf(job, p).items.length > 1;
+  }
+  function jump() {
+    const now = decide();
+    if (!["result", "source"].includes(now) || !paired()) return null;
+    const own = ["source", t("gen.pl.source")];
+    const to = (id) => { if (id !== "source") saveView(id); tab = id === "source" ? "source" : "result"; whole = false; sync(); };
+    if (now === "result") return { list: [own], on: "", go: to };
+    return { list: [["side", t("gen.pl.side")], ["slider", t("gen.pl.slider")], ["single", t("gen.pl.single")], own], on: "source", go: to };
+  }
   function setPlayer(sig, items, main, viewMode, onView) {
     playBox.hidden = false;
     if (player && playerSig.split("#")[0] === sig.split("#")[0]) {
       if (playerSig !== sig) player.setItems(items, main);
     } else {
       player?.unmount();
-      player = mountPlayer(playBox, { items, main, view: viewMode, onView });
+      player = mountPlayer(playBox, { items, main, view: viewMode, onView, jump });
     }
     playerSig = sig;
   }
@@ -185,9 +204,10 @@ export function mountStage(el, { ws, jobId = "" }) {
     const now = decide();
     const act = active();
     root.dataset.now = now;
+    root.hidden = quiet && now === "guide" && !failed.get("rows");
     if (act && act.id !== lastActive) { lastActive = act.id; if (tab !== "live") tab = ""; }
 
-    const o = options();
+    const o = options().filter((id) => id !== "source" || !paired());
     tabs.hidden = o.length < 2;
     const sig = o.join() + now;
     if (tabs.dataset.sig !== sig) {
@@ -209,6 +229,7 @@ export function mountStage(el, { ws, jobId = "" }) {
     if (now === "live" || now === "source") { other.hidden = true; }
     if (now !== "result") { pieces.hidden = true; actions.hidden = true; }
     showProgress(act);
+    takeText();
     ({ live: showLive, result: showResult, source: showSource, error: showError, guide: showGuide })[now](act);
   }
 
@@ -369,7 +390,7 @@ export function mountStage(el, { ws, jobId = "" }) {
       pieces.replaceChildren(...all.map((x) => h("button", { type: "button", class: `fchip${x === p ? " on" : ""}`, "aria-pressed": x === p, onclick: () => { part = x.id; sync(); } }, x.label)));
     }
     const r = p.r;
-    setText(caption, (r && !p.film ? [r.time ? fmtDate(r.time) : "", t("gen.st.seed", { n: r.seed ?? job.seed }), sec(r.seconds || 0), r.frames ? t("gen.frames", { n: r.frames }) : "", r.size, zh(r.preset || ""),
+    setText(caption, (r && !p.film ? [r.time ? fmtDate(r.time) : "", t("gen.st.seed", { n: r.seed ?? job.seed }), sec(r.seconds || 0), r.frames ? t("gen.frames", { n: r.frames }) : "", r.size, presetText(r.preset || ""),
       r.elapsed ? t("gen.st.took", { time: fmtDur(r.elapsed) }) : ""] : [fmtDate(job.ended || job.created), t("gen.job.blocks", { n: new Set(job.results.map((x) => x.block)).size, m: row.blocks || job.results.length })]).filter(Boolean).join(" · "));
     setText(note, r?.gone && !p.film ? t("gen.goneLong") : row.state === "reused" ? t("gen.st.reused") : job.film?.state === "error" ? t("gen.st.filmFailed", { text: job.film.error || "" }) : "");
     showActions(row, job, p);
@@ -388,7 +409,7 @@ export function mountStage(el, { ws, jobId = "" }) {
 
   function showActions(row, job, p) {
     actions.hidden = false;
-    const sig = JSON.stringify([job.id, job.rev, p.id, p.r?.saved, p.r?.gone]);
+    const sig = JSON.stringify([job.id, job.rev, p.id, p.r?.saved, p.r?.gone, row.rating || 0]);
     if (actions.dataset.sig === sig) return;
     actions.dataset.sig = sig;
     clear(actions);
@@ -400,32 +421,78 @@ export function mountStage(el, { ws, jobId = "" }) {
     };
     const gone = !!r?.gone;
     if (!gone) actions.append(h("a", { class: "btn mini", href: fileUrl(p.file, { dl: true, name: baseName(p.file) }), download: baseName(p.file) }, icon("download", 14), h("span", null, t("gen.act.download"))));
+    if (row.final) add("star", row.rating ? t("records.rate_n", { n: row.rating }) : t("records.rate"), (b) => rate(b, row));
+    if (GEN.includes(ws)) {
+      add("restore", t("gen.act.apply"), async () => { const m = await import("../records/actions.js"); await m.reuse(row); }, { title: t("gen.act.applyNote") });
+      add("refresh", t("gen.act.again"), async () => { const m = await import("../records/actions.js"); await m.rerun(job.id, "new"); events.poke(); }, { title: t("gen.act.againNote") });
+    }
+    if (!gone && !p.plain) add("next", t("gen.act.tail"), () => tail(p.file), { title: t("gen.act.tailNote") });
+    // what is needed now and then
+    const items = [];
+    const put = (name, label, fn) => items.push({ id: name, label, icon: name, run: () => run(more, fn) });
+    if (GEN.includes(ws)) {
+      const seed = r?.seed ?? job.seed;
+      put("tag", t("gen.act.seed"), async () => {
+        draft.edit(ws, (set) => { set("seed.value", seed); set("seed.mode", "fixed"); }, "stage");
+        toast(t("gen.act.seedDone", { n: seed }), { kind: "ok" });
+      });
+      put("compare", t("gen.act.compare"), async () => {
+        const [{ pickJob }, { openCompare }] = await Promise.all([import("../records/picker.js"), import("../records/compare.js")]);
+        const x = await pickJob({ title: t("gen.act.comparePick"), exclude: job.id });
+        if (x) openCompare(job.id, x.id || x);
+      });
+    }
     if (r && !p.film && !p.plain && !r.saved && !gone) {
-      add("save", t("gen.act.save"), async () => {
+      put("save", t("gen.act.save"), async () => {
         const a = await post(`/api/jobs/${job.id}/save`, { uid: r.uid });
         details.delete(job.id);
         toast(t("gen.act.saved", { path: a.file.path }), { kind: "ok" });
         reload();
       });
     }
-    if (GEN.includes(ws)) {
-      const seed = r?.seed ?? job.seed;
-      add("tag", t("gen.act.seed"), () => {
-        draft.edit(ws, (set) => { set("seed.value", seed); set("seed.mode", "fixed"); }, "stage");
-        toast(t("gen.act.seedDone", { n: seed }), { kind: "ok" });
-      });
-      add("refresh", t("gen.act.again"), async () => { const m = await import("../records/actions.js"); await m.rerun(job.id, "new"); events.poke(); });
-    }
-    if (!gone && !p.plain) add("next", t("gen.act.tail"), () => tail(p.file));
-    if (GEN.includes(ws)) {
-      add("restore", t("gen.act.apply"), async () => { const m = await import("../records/actions.js"); await m.reuse(row); });
-      add("compare", t("gen.act.compare"), async () => {
-        const [{ pickJob }, { openCompare }] = await Promise.all([import("../records/picker.js"), import("../records/compare.js")]);
-        const x = await pickJob({ title: t("gen.act.comparePick"), exclude: job.id });
-        if (x) openCompare(job.id, x.id || x);
-      });
-    }
-    add("history", t("gen.act.open"), () => go("history", job.id));
+    put("history", t("gen.act.open"), async () => go("history", job.id));
+    const more = h("button", { type: "button", class: "btn ghost mini g-sq", title: t("records.menu"), "aria-label": t("records.menu"), "aria-haspopup": "menu", onclick: () => menu(more, items) }, icon("dots", 15));
+    actions.append(more);
+  }
+
+  /** The same 1 to 5 as on the history page. */
+  function rate(b, row) {
+    menu(b, [5, 4, 3, 2, 1, 0].map((n) => ({
+      id: String(n), label: n ? t("records.rate_item", { n, word: t(`records.rate_${n}`) }) : t("records.rate_none"),
+      icon: n && n === row.rating ? "check" : undefined, disabled: !n && !row.rating,
+      run: () => run(b, async () => {
+        const m = await import("../records/actions.js");
+        const res = await m.setMeta(row.id, { rating: n });
+        if (!res) return;
+        merge([{ ...row, ...res }]);
+        sync();
+        const job = details.get(row.id)?.job;
+        if (n && !(job?.note || "").trim()) toast(t("records.rate_why", { n }), { kind: "ok", action: { label: t("records.rate_write"), run: () => go("history", row.id) } });
+      }),
+    })));
+  }
+
+  /** 一鍵全自動 works on a copy of the form. Its text comes into the empty prompt box, or the page would look unfinished. */
+  let filling = false;
+  async function takeText() {
+    const d = draft.get(ws);
+    if (filling || jobId || !GEN.includes(ws) || d.form.prompt.trim() || !d.ai.wish.trim()) return;
+    const key = `${LS}autoText.${ws}`;
+    let last = 0;
+    try { last = Number(localStorage.getItem(key)) || 0; } catch { /* private window */ }
+    const row = [...jobs(), ...rows].filter((r) => r.item && r.created > last).sort((a, b) => b.created - a.created)[0];
+    const job = row && detail(row);
+    if (!job?.prompt?.job || job.draft.ai.wish.trim() !== d.ai.wish.trim()) return;
+    filling = true;
+    try {
+      await draft.flush(ws);
+      if (!dead && !draft.get(ws).form.prompt.trim()) {
+        await draft.apply(ws, { prompt_job: job.prompt.job });
+        toast(t("gen.autoText"), { kind: "ok" });
+      }
+    } catch { /* the text is also in 生成清單 */ }
+    try { localStorage.setItem(key, String(row.created)); } catch { /* private window */ }
+    filling = false;
   }
 
   /** 尾幀接續: the last picture becomes the first frame of 首尾幀. */
@@ -490,6 +557,10 @@ export function mountStage(el, { ws, jobId = "" }) {
     setText(caption, "");
     const e = failed.get("rows");
     setText(note, e ? t("gen.st.rowsFailed", { text: errText(e) }) : "");
+    if (!e && GEN.includes(ws)) {
+      setText(note, mode === "replace" && !d.cards["video:1"] && filled(d, ["image"]).length ? t("gen.next.source")
+        : filled(d, ["image"]).length && !d.form.prompt.trim() && !d.ai.wish.trim() ? t("gen.next.prompt") : "");
+    }
     if (jobId) { showOther("wait", () => message("", t("gen.loading"), "")); return; }
     const f = d.form;
     const pics = mode === "fl" ? [["first", f.first], ["last", f.last]].filter((x) => d.cards[`image:${x[1]}`]).map(([k, n]) => [`image:${n}`, t(`gen.${k}`)])
@@ -498,12 +569,12 @@ export function mountStage(el, { ws, jobId = "" }) {
       showOther(`pics${JSON.stringify(pics.map(([k, l]) => [refKey(d.cards[k].file), l]))}`, () => h("div", { class: "g-guidepics" }, ...pics.map(([k, label]) => h("figure", null, h("img", { alt: d.cards[k].name, src: thumbUrl(d.cards[k].file, 640) }), h("figcaption", null, label)))));
       return;
     }
-    showOther(`guide${mode}`, () => h("div", { class: "g-guide" }, icon(mode === "t2v" ? "text" : mode === "fl" ? "frames" : mode === "replace" ? "swap" : "grid", 30), h("b", null, t(`gen.guide.${mode}`)),
-      h("ol", null, ...[1, 2, 3].map((n) => h("li", null, t(`gen.guide.${mode}.${n}`))))));
+    showOther(`guide${mode}`, () => h("div", { class: "g-guide" }, icon(mode === "t2v" ? "text" : mode === "fl" ? "frames" : mode === "replace" ? "swap" : "grid", 30), h("b", null, t("gen.guide.title")),
+      h("ol", null, ...[1, 2, 3].filter((n) => has(`gen.guide.${mode}.${n}`)).map((n) => h("li", null, t(`gen.guide.${mode}.${n}`))), h("li", null, t("gen.guide.go")))));
   }
 
   // ---- signals of the timeline ----
-  if (!jobId && GEN.includes(ws)) {
+  if (!jobId && !quiet && GEN.includes(ws)) {
     const inResult = () => decide() === "result" && isRef(draft.get(ws).form.mode);
     offs.push(
       bus.on("seek", ({ t: at, a }) => {

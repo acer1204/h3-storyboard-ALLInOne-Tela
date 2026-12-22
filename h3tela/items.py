@@ -464,7 +464,7 @@ class Items:
             state = "fail" if bad else "warn" if warnings else "ok"
             keep = {} if not bad else {"auto": "", "auto_confirm": []}
             self._change(ident, draft=draft, state=state, findings=errors + warnings, issues=[],
-                         error="提示詞沒有通過檢查，請看說明後修改或重寫" if bad else "", **keep)
+                         error="完整提示詞沒有通過檢查，請看說明後修改，或請 AI 重寫" if bad else "", **keep)
 
     def _batches(self) -> None:
         """Submits every automatic batch whose items are all written. Waits while ComfyUI is offline."""
@@ -512,7 +512,7 @@ def _as_text(number: int, item: dict) -> str:
     lines += [f"{forms.card_name(key)}：{card['name']}" for key, card in item["draft"]["cards"].items()]
     lines += ["", form["md"]["text"] or form["prompt"] or "（沒有提示詞）"]
     if form["neg"]:
-        lines += ["", f"負面：{form['neg']}"]
+        lines += ["", f"反向提示詞：{form['neg']}"]
     return "\n".join(lines)
 
 

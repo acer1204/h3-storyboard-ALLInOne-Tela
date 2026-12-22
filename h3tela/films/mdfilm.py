@@ -336,7 +336,7 @@ class Pictures:
             self.ctx.progress("讀取圖片", done, len(todo))
             # a step of its own: the key of read_card holds the model name, which is unknown while the server is off
             self._looks[n] = self.ctx.step(f"looks:{n}", [self.cards[n]["file"], self.cards[n]["role"]],
-                                           lambda n=n: self._words(n), f"看圖卡 {n}")
+                                           lambda n=n: self._words(n), f"正在看圖片 {n}")
 
     def _words(self, n: int) -> str:
         answer = self.ctx.read_card(f"image:{n}")

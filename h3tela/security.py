@@ -181,15 +181,15 @@ def is_local(cfg: Any, peer: str, headers: Mapping[str, str]) -> bool:
 
 
 def local_only_error(cfg: Any, peer: str, headers: Mapping[str, str]) -> ApiError:
-    text = "這個操作只能在執行伺服器的這台電腦上做（用 http://127.0.0.1 開啟網頁）"
+    text = "為了安全，要在執行本程式的電腦上，用 127.0.0.1 的網址打開才能操作"
     parsed = split_host(headers.get("Host"))
     would_be = (is_loopback(peer) and not forwarded(headers) and parsed is not None
                 and parsed[0] in LOOPBACK_NAMES)
     if would_be and cfg.local_actions == "auto" and cfg.allowed_hosts:
-        text = ("設定了 allowed_hosts，本機限定的操作已自動關閉。"
-                "確定只有自己用得到時，把 config.json 的 local_actions 改成 true 再重新啟動")
+        text = ("為了安全，填了網域名稱（allowed_hosts）後，這個操作連這台電腦也關閉了。"
+                "確定只有自己用時，在 config.json 把 local_actions 改成 true 再重新啟動")
     elif would_be and cfg.local_actions is False:
-        text = "config.json 的 local_actions 是 false，本機限定的操作全部關閉"
+        text = "config.json 的 local_actions 是 false，所以這個操作在每台裝置都關閉"
     return ApiError(403, "local_only", text)
 
 

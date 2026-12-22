@@ -45,7 +45,8 @@ function list(el) {
     btn(t("films.packs.choose"), async () => { const f = await pickFile(".zip"); if (f.length) send(f); }, { kind: "", ic: "upload" }));
   dropZone(zone, { onFiles: send });
   const folderBox = E("div");
-  put(el, E("h1", { class: "vh", text: t("films.packs.title") }), E("p", { class: "vs", text: t("films.packs.sub") }), zone, sending, folderBox, E("h2", { class: "fm-h2", text: t("films.packs.list") }), box);
+  const listHead = E("h2", { class: "fm-h2", text: t("films.packs.list") });
+  put(el, E("h1", { class: "vh", text: t("films.packs.title") }), E("p", { class: "vs", text: t("films.packs.sub") }), zone, sending, folderBox, listHead, box);
 
   function folder() {
     const about = store.get("about");
@@ -81,11 +82,12 @@ function list(el) {
     try {
       const { packs } = await get("/api/packs");
       const chosen = draft.get(WS).pack.id;
+      listHead.hidden = !packs.length;
       put(box, packs.length ? packs.map((p) => E("article", { class: "fm-pack" + (p.id === chosen ? " on" : "") },
         E("button", { type: "button", class: "fm-packmain", on: { click: () => go("packs", { id: p.id }) } }, icon(p.kind === "folder" ? "folder" : "box", 26), E("span", { class: "fm-grow" }, E("b", { text: p.name }),
           E("small", { text: [p.needs_browser ? t("films.packs.unread") : t("films.packs.count", { n: p.count ?? 0 }), p.aspect_ratio, fmtDate(p.created)].filter(Boolean).join(" · ") }))),
         (p.errors || []).length ? badge(t("films.packs.errors_n", { n: p.errors.length }), "err") : null,
-        btn("", () => remove(p, load), { ic: "trash", title: t("films.packs.remove"), cls: "fm-icon" }))) : empty("box", t("films.packs.none"), t("films.packs.none_text")));
+        btn("", () => remove(p, load), { ic: "trash", title: t("films.packs.remove"), cls: "fm-icon" }))) : empty("box", t("films.packs.none"), t("films.packs.none_text"), btn(t("films.packs.to_story"), () => go("story"), { kind: "ghost", ic: "book" }), btn(t("films.packs.to_rfilm"), () => go("rfilm"), { kind: "ghost", ic: "swap" })));
     } catch (e) { put(box, errorBox(e, load)); }
   }
   s.add(events.on("pack", load));
@@ -201,12 +203,12 @@ function shots(el, pack, s, keep) {
 
   const rows = pack.shots.map((x, i) => shotRow(x, i + 1));
   put(box, rows.map((r) => r.el));
-  const modeBox = E("div"), joinBox = E("div"), setBox = E("div", { class: "fm-pset" }), bar = E("div");
+  const modeBox = E("div"), joinBox = E("div"), setBox = E("div", { class: "fm-pset" }), bar = E("div", { class: "fm-topbar" });
   const ratio = pack.aspect_ratio && !RATIOS.includes(pack.aspect_ratio) ? E("p", { class: "fm-warn", text: t("films.packs.ratio", { r: pack.aspect_ratio }) }) : null;
-  put(el, jobline, stageBox, E("div", { class: "fm-film" }, E("div", { class: "fm-pblocks" },
+  put(el, bar, jobline, stageBox, E("div", { class: "fm-film" },
     E("section", { class: "panel" }, E("div", { class: "row fm-lhead", "data-field": "film.picks" }, count, E("span", { class: "fsep" }), btn(t("films.blocks.all"), () => setPicks(all)), btn(t("films.blocks.invert"), () => setPicks(all.filter((n) => !picks().includes(n)))), range),
-      E("div", { class: "row fm-packtools", "data-field": "pack.transitions" }, lang.el, joins, test), result, unnamed(errors, pack), box)),
-  E("div", { class: "fm-side" }, E("section", { class: "panel" }, modeBox, ratio, hint(t("films.packs.mode_hint"))), panel(t("films.join.panel"), "", joinBox), setBox)), bar);
+      E("div", { class: "row fm-packtools", "data-field": "pack.transitions" }, langs.length > 1 ? lang.el : null, joins, test), result, unnamed(errors, pack), box),
+    E("section", { class: "panel g-halves" }, E("div", null, modeBox, ratio, hint(t("films.packs.mode_hint"))), joinBox), setBox));
   s.add(mountMode(modeBox, { ws: WS }));
   s.add(mountJoin(joinBox, { ws: WS }));
   s.add(mountSettings(setBox, { ws: WS, groups: ["common", "sampling", "output", "advanced"], fold: false }));
@@ -252,7 +254,7 @@ function shots(el, pack, s, keep) {
     }, { "aria-label": t("films.packs.join_shot", { n }) });
     const cut = /^(硬切|切|切镜|剪切|cut|hardcut|hard_cut|hard cut)$/i.test(x.transition || "") || !x.transition;
     join.options[0].textContent = t("films.packs.join_from", { v: t(cut ? "films.ed.join_cut" : "films.ed.join_cont") });
-    if (n === 1) { join.disabled = true; join.title = t("films.ed.join_first"); }
+    if (n === 1) join.hidden = true;                       // nothing comes before it
     const media = (x.media || []).map((m) => (m.kind === "audio" ? E("span", { class: "chip", text: m.file.split("/").pop() }) : cover(m)));
     const full = E("details", { class: "fm-more" }, E("summary", { text: t("films.packs.prompt") }));
     full.addEventListener("toggle", () => { if (full.open && !full._full) { full._full = E("pre", { class: "fm-pre" }); full.append(full._full); } fill(); });

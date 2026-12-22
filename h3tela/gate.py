@@ -97,7 +97,7 @@ class Gate:
         told = ""
         with self._cond:
             while not force and (self._render or self._llm):
-                text = "等待語言模型寫完提示詞" if self._llm else "等待另一個顯示卡工作完成"
+                text = "等待 AI 寫完提示詞" if self._llm else "等待另一個顯示卡工作完成"
                 if text != told:
                     told = text
                     self._tell(on_wait, text)

@@ -34,12 +34,12 @@ MAX_UNITS = 120
 MAX_WISH = 4000
 MAX_STORY_BYTES = 200 * 1024
 LLM_TRIES = 3
-KIND_NAMES = {"single": "提示詞", "read_card": "讀取圖卡", "story_film": "故事影片", "replace_film": "影片換人"}
+KIND_NAMES = {"single": "提示詞", "read_card": "正在看圖片", "story_film": "故事影片", "replace_film": "影片換人"}
 ACTIVE = ("queued", "waiting_gpu", "running")
 ENDED = ("done", "error", "canceled")
 _IDEM = re.compile(r"^[A-Za-z0-9-]{1,64}$")
 _ADVICE = {
-    "llm_unset": "在設定填入語言模型的位址後，按「繼續」。",
+    "llm_unset": "到「系統設定」填入「AI 位址」，再按「繼續」。",
     "llm_error": "確認語言模型伺服器正在執行，再按「繼續」；已完成的部分會保留。",
     "llm_timeout": "語言模型可能正在載入或太忙，稍後按「繼續」；已完成的部分會保留。",
     "profile_locked": "換另一種寫法，或把技能資料夾改回內建版本。",
@@ -257,7 +257,7 @@ class Ctx:
             room = budget.room(size, max_tokens, repair=False)
             if need <= room:
                 return parts, max_tokens
-        raise ApiError(422, "llm_error", f"內容放不進語言模型的上下文：約需 {need}，可用 {room}。請調大上下文，或減少文字和圖片", {"retry": False})
+        raise ApiError(422, "llm_error", f"內容太長，AI 一次讀不完：約需 {need} tokens，可用 {room}。請把語言模型的可讀長度（context）調大，或減少文字和圖片", {"retry": False})
 
     def llm_json(self, tag: str, system: str, parts: list, schema: dict, *, temperature: float, max_tokens: int, unit: int = 0) -> dict:
         """A JSON object; one repeat with the message of the parser."""
@@ -267,7 +267,7 @@ class Ctx:
                 return self._json(tag, system, sent, schema, temperature, most, unit)
             except Overflow:
                 if attempt:
-                    raise ApiError(502, "llm_error", "內容放不進語言模型的上下文，請在設定填入正確的 llm_ctx", {"retry": False}) from None
+                    raise ApiError(502, "llm_error", "內容太長，AI 一次讀不完。請到「系統設定」填入正確的「AI 可讀長度」", {"retry": False}) from None
         raise AssertionError
 
     def _json(self, tag: str, system: str, parts: list, schema: dict, temperature: float, max_tokens: int, unit: int) -> dict:
@@ -292,13 +292,13 @@ class Ctx:
             else:
                 messages = [*base, {"role": "assistant", "parts": [text[:8000] or "（空）"]},
                             {"role": "user", "parts": [f"JSON 不正确：{problem}\n只输出一个完整、正确的 JSON 对象。"]}]
-        raise ApiError(502, "llm_error", "語言模型沒有給出可用的 JSON，請重試", {"retry": False, "raw": text[:4000]})
+        raise ApiError(502, "llm_error", "語言模型沒有給出完整的回答，請重試", {"retry": False, "raw": text[:4000]})
 
     def llm_text(self, tag: str, messages: list, *, temperature: float, max_tokens: int, unit: int = 0) -> str:
         try:
             answer = self.chat(tag, messages, temperature=temperature, max_tokens=max_tokens, unit=unit)
         except Overflow:
-            raise ApiError(422, "llm_error", "內容放不進語言模型的上下文，請調大上下文或減少內容", {"retry": False}) from None
+            raise ApiError(422, "llm_error", "內容太長，AI 一次讀不完。請把語言模型的可讀長度（context）調大，或減少內容", {"retry": False}) from None
         return re.sub(r"<think>.*?</think>", "", answer["text"], flags=re.S).strip()
 
     def read_card(self, card: str) -> dict:
@@ -623,7 +623,7 @@ class Engine:
             self._last = created = max(_now(), self._last + 1)          # keeps the order of jobs of the same millisecond
             title = draft["title"] or (fx.wish_of(draft) if kind == "single" else "")[:40] or KIND_NAMES.get(kind, kind)
             if kind == "read_card":
-                title = f"讀取圖卡 {str(card).split(':')[1]}"
+                title = f"正在看圖片 {str(card).split(':')[1]}"
             self._docs[id] = {
                 "id": id, "rev": 0, "idem": idem, "kind": kind, "title": title, "state": "queued", "step": "", "step_label": "等待中",
                 "done": 0, "total": 0, "created": created, "started": None, "ended": None,
@@ -659,10 +659,10 @@ class Engine:
             raise ApiError(400, "bad_field", "故事太長，最多 200 KB", {"field": "film_in.text"})
         if kind == "read_card":
             if not isinstance(card, str) or not card.startswith("image:") or card not in draft["cards"]:
-                raise ApiError(400, "bad_field", "請選一張圖卡", {"field": "card"})
+                raise ApiError(400, "bad_field", "請選一張圖片", {"field": "card"})
             self.app.media.resolve(draft["cards"][card]["file"])
         if not self.app.cfg.llm_url:
-            raise ApiError(503, "llm_unset", "尚未設定語言模型。請在設定填入 LLM 位址")
+            raise ApiError(503, "llm_unset", "還沒設定 AI（語言模型）。請到「系統設定」填入「AI 位址」")
         self.registry.refresh()
         if kind != "read_card":
             error = self.registry.folder_error()

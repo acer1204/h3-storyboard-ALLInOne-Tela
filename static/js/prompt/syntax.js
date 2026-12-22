@@ -11,7 +11,7 @@ const KIND_OF = {
 };
 export const SIX = ["subject_definitions", "summary", "retention_analysis", "detailed_description",
   "overall_soundscape", "non_diegetic_music"];
-const SECTIONS = [...SIX, "integrated_multimodal_description"];
+export const SECTIONS = ["integrated_multimodal_description", ...SIX];
 
 /** "image:2" -> "<Picture 2>" */
 export function tagOf(key) {

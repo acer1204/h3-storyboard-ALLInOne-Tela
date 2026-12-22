@@ -6,7 +6,7 @@ import { busy } from "../core/ui.js";
 import { icon } from "../core/icons.js";
 import { Binder } from "./bind.js";
 import { cardLabel, cardNo, channel, clock, ensureCss, errText, fileUrl, isRef, num, refKey, same, sec, setVideo, freeVideo, span } from "./util.js";
-import { byCuts, findCuts, knownCuts, shotsOf } from "./cuts.js";
+import { byCuts, findCuts, knownCuts, shotsOf, toFilm } from "./cuts.js";
 
 const MIN = 0.5; // shortest range in seconds
 const r1 = (x) => Math.round(x * 10) / 10;
@@ -46,21 +46,23 @@ export function mountTimeline(el, { ws, card = "video:1" }) {
   const inA = mkNum(t("gen.trim.start"));
   const inB = mkNum(t("gen.trim.end"));
   const sel = h("span", { class: "g-meta" });
-  const btn = (name, label, run) => {
-    const x = h("button", { type: "button", class: "btn ghost mini" }, icon(name, 14), h("span", null, label));
+  const btn = (name, label, run, note = "") => {
+    const x = h("button", { type: "button", class: "btn ghost mini", title: note }, icon(name, 14), h("span", null, label));
     x.addEventListener("click", () => run(x));
     return x;
   };
   const bPlay = btn("play", t("gen.tl.play"), () => playSel());
   const bAll = btn("restore", t("gen.tl.all"), () => commit(0, dur));
-  const bCuts = btn("cut", t("gen.tl.cuts"), (x) => cuts(x));
-  const bShots = btn("film", t("gen.tl.byShot"), (x) => busy(x, byCuts(ws)));
+  const bCuts = btn("cut", t("gen.tl.cuts"), (x) => cuts(x), t("gen.tl.cutsNote"));
+  const bShots = btn("film", t("gen.tl.byShot"), (x) => busy(x, byCuts(ws)), t("gen.tl.byShotNote"));
+  const longText = h("p", { class: "g-note" });
+  const long = h("div", { class: "g-long", hidden: true }, longText, btn("person", t("gen.film.go"), () => toFilm(ws)));
   const tools = h("div", { class: "g-tltools" },
-    h("label", { class: "g-tlnum" }, h("span", null, t("gen.trim.start")), inA),
-    h("label", { class: "g-tlnum" }, h("span", null, t("gen.trim.end")), inB),
+    h("label", { class: "g-tlnum", "data-field": `${field}.0` }, h("span", null, t("gen.trim.start")), inA),
+    h("label", { class: "g-tlnum", "data-field": `${field}.1` }, h("span", null, t("gen.trim.end")), inB),
     sel, h("div", { class: "g-btns" }, bPlay, bAll, bCuts, bShots));
   const root = h("section", { class: "panel g-tl" }, h("div", { class: "g-tlhead" }, h("b", null, t("gen.tl.title", { card: cardLabel(card) })), head),
-    h("div", { class: "g-tlrow" }, view, h("div", { class: "g-tlmain" }, track, chips)), msg, tools);
+    h("div", { class: "g-tlrow" }, view, h("div", { class: "g-tlmain" }, track, chips)), msg, tools, long);
   root.dataset.field = field;
   el.append(root);
 
@@ -278,6 +280,9 @@ export function mountTimeline(el, { ws, card = "video:1" }) {
     if (refKey(c.file) !== key) load(c);
     head.textContent = [c.name, sec(c.info?.duration || 0), c.info?.w ? `${c.info.w}×${c.info.h}` : "", c.info?.fps ? `${num(c.info.fps)} fps` : ""].filter(Boolean).join(" · ");
     bShots.hidden = !(isRef(b.mode) && ["multi", "replace"].includes(ws) && cardNo(card) === 1);
+    const tooLong = ws === "replace" && (b.pf?.issues || []).some((i) => i.code === "long_pass");
+    long.hidden = !tooLong;
+    if (tooLong) longText.textContent = t("gen.film.why", { n: num(span(c)[1] - span(c)[0], 1) });
     if (!drag) {
       const [x, y] = span(c);
       a = x;

@@ -28,7 +28,7 @@ export function mount(el) {
     const page = pageVersion();
     clear(main).append(h("dl", { class: "sh-kv" },
       kv(t("shell.ab.version"), h("b", null, a.version)), /^v\d/.test(page) && page !== a.version ? kv(t("shell.ab.page"), page) : "",
-      kv(t("shell.ab.plugin"), a.plugin_version), kv(t("shell.ab.tela"), a.tela_version),
+      a.plugin_version ? kv(t("shell.eng.plugin"), a.plugin_version) : "", a.tela_version ? kv(t("shell.ab.tela"), a.tela_version) : "",
       kv(t("shell.ab.author"), a.author), kv(t("shell.ab.repo"), link(a.repo_url)), kv(t("shell.ab.license"), a.license)));
     const list = a.skills || [];
     const more = Object.fromEntries(known.map((x) => [x.id, x]));

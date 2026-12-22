@@ -1,4 +1,4 @@
-# H3 Storyboard Tela: architecture and contracts (v1.00.00)
+# H3 Storyboard Tela: architecture and contracts (v1.01.00)
 
 This document is binding for all builders. It settles names, shapes and ownership. Where it is silent, follow the inputs in this order: `00-DECISIONS.md`, `FEATURES.md` "Corrections: tela", `PROMPTING.md`, "Corrections: reference", the F-rows and contracts C1-C9, then the detailed notes. Where this document deliberately differs from a note it says **[differs]**.
 
@@ -590,7 +590,7 @@ Pack = {"id":"","name":"","created":ms,"kind":"zip|folder","source":"<absolute p
 **Decision: one polled event feed, no SSE and no browser websocket.** Reason: a browser allows six connections per origin, so permanent streams of several tabs would block the page; polling also passes proxies and phones. `GET /api/events?since=<seq>&boot=<id>` answers at once:
 
 ```json
-{"boot":"hex","version":"v1.00.00","seq":412,"reset":false,"poll_ms":1000,"events":[{"seq":411,"ts":ms,"type":"job","data":{}}]}
+{"boot":"hex","version":"v1.01.00","seq":412,"reset":false,"poll_ms":1000,"events":[{"seq":411,"ts":ms,"type":"job","data":{}}]}
 ```
 - Without `since`, with another `boot`, or when the ring (2000 events) no longer reaches back: `reset:true`, `events:[]`; the page reloads its state from the GET routes and continues with `seq`.
 - `poll_ms`: 1000 while a render, prompt job or task is active, else 4000. The page uses 10000 while hidden, except when something is active (then `poll_ms`). It polls once immediately after each own change.
@@ -1089,14 +1089,14 @@ Window events: `h3:submit` (Ctrl+Enter; the visible view submits), `h3:focus` wi
 | `records/compare.js` `openCompare(idA, idB)`, `records/notify.js` `initNotify()` | F5 | F2, F1 |
 | `films/blocks.js` `mountBlocks(el, {ws:"md"})` | F4 | F5 (read-only in history: `{plan, states}`) |
 
-F2 places in the generate view, top to bottom of the centre: stage, timeline, prompt panel, submit bar (生成, 加入清單, 一鍵全自動, 預覽, issue chip), batch list. Left column: models, LoRA, media cards, common. Right: sampling / output / advanced tabs, face below.
+F2 places in the generate view, one column from top to bottom: submit bar (生成, 一鍵全自動, 加入清單, 預覽設定, state, issue chip; sticky at the top, on a phone at the bottom), media cards, timeline, prompt panels ① and ②, 影片設定, folded 模型與 LoRA, folded 進階設定 with tabs (`gen/settings.js` `mountSettings`), stage (hidden while there is nothing to show), batch list. The film pages use the same `mountSettings`.
 
 ### 9.3 CSS
 
 `app.css` (F1) carries the tokens of the reference (`--bg --panel --fg --mut --faint --line --line2 --acc --ok --warn --code --btn --btnfg --side --hover --scroll --shadow`) plus **`--err`** (light `#b3261e`, dark `#ff8a80`); failed things use `--err`, selected things `--acc`. Theme = `data-theme="light|dark"` on `<html>`, absent = system. No rules on bare `button`, `label`, `input`, `textarea` except `font:inherit`.
 
 Shared classes (F1): `.app .side .nav .nav.sub .main .view .vh .vs .panel .ph .grid .row .btn .btn.ghost .btn.mini .btn.danger .fld .flabel .inp .area .switch .seg .fchip .chip .badge` with `.b-ok .b-warn .b-err .b-run .b-mut`, `.hint .status .tabs .tab .bar` (progress, child `<i>`), `.slotgrid .slot .sno .sx .slab .plus` (slot markup as in ref-ui section 7), `.thumb .modal .sheet .toast .menu .popover .empty .on .busy .bad .sr-only`. A field = `<div class="fld" data-field="…"><span class="flabel">…</span><input class="inp"></div>`.
-Own prefixes: F2 `g-`, F3 `pr-`, F4 `fm-`, F5 `rc-`. Breakpoints: 1100 px (generate view loses the right column to a tab), 860 px (phone shell), 520 px. No horizontal page scroll at 375 px; touch targets at least 40 px; `:focus-visible`; respect `prefers-reduced-motion`.
+Own prefixes: F2 `g-`, F3 `pr-`, F4 `fm-`, F5 `rc-`. Breakpoints: 860 px (phone shell), 520 px. No horizontal page scroll at 375 px; touch targets at least 40 px; `:focus-visible`; respect `prefers-reduced-motion`.
 
 i18n: each `static/js/i18n/<name>.js` has `export default { "gen.submit": "生成", … }`; key prefixes `shell.` `gen.` `prompt.` `films.` `records.`; issue texts may be overridden with `issue.<code>` in `gen.js`.
 

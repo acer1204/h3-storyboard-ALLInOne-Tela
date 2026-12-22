@@ -8,7 +8,7 @@ import * as draft from '../core/draft.js';
 import { icon as ic } from '../core/icons.js';
 import {
   ACTIVE, btn, withConfirm, fail, openHash, openWs, wsName, canResume, canJoin, setPoster, kindOf,
-  toCardFile, baseName, WS_LIST, jobTitle,
+  toCardFile, baseName, WS_LIST, fileTitle,
 } from './common.js';
 
 /** Runs an action and shows its error; null when it failed. */
@@ -160,12 +160,12 @@ export function jobMenu(row, { detail = true, onCompare } = {}) {
   const items = [];
   const add = (id, label, icon, runFn, disabled = false, why = '') => items.push({ id, label, icon, run: runFn, disabled, why, danger: id === 'del' });
   if (detail) add('open', t('records.open'), 'list', () => openHash('history', row.id));
-  add('reuse', t('records.reuse'), 'restore', () => reuse(row));
   add('again', t('records.again'), 'refresh', () => rerun(row.id, 'new'));
   add('same', t('records.same'), 'refresh', () => rerun(row.id, 'same'));
+  add('reuse', t('records.reuse'), 'restore', () => reuse(row));
   if (canResume(row)) add('resume', t('records.resume_at', { n: row.next }), 'play', () => resume(row.id));
   if (canJoin(row)) add('join', t('records.join_own'), 'join', () => joinJob(row.id));
-  add('use', t('records.use'), 'plus', () => useFile(file, { name: `${jobTitle(row)}.mp4` }), !file, t('records.no_result'));
+  add('use', t('records.use'), 'plus', () => useFile(file, { name: `${fileTitle(row)}.mp4` }), !file, t('records.no_result'));
   add('last', t('records.use_last'), 'image', () => useFrame(file, 'last'), !file || kindOf(file.path) !== 'video', t('records.no_result'));
   if (onCompare) add('compare', t('records.compare'), 'compare', () => onCompare(row), !file, t('records.no_result'));
   add('flow', t('records.workflow'), 'download', () => exportWorkflow(row.id));
@@ -222,7 +222,7 @@ function slotsFor(ws, kind) {
   });
 }
 
-/** Dialog 放到素材格: choose workspace and slot for a file. */
+/** Dialog 當素材用: choose workspace and slot for a file. */
 export async function useFile(ref, { name = '', info = null } = {}) {
   if (!ref) return;
   const kind = kindOf(ref.path);
@@ -233,7 +233,7 @@ export async function useFile(ref, { name = '', info = null } = {}) {
   const tabs = h('div', { class: 'rc-chips', role: 'group' });
   const grid = h('div', { class: 'rc-slots' });
   const status = h('p', { class: 'hint' });
-  const box = sheet({ title: t('records.use'), body: h('div', { class: 'rc' }, tabs, grid, status) });
+  const box = sheet({ title: t('records.use_title'), body: h('div', { class: 'rc' }, tabs, grid, status) });
 
   function draw() {
     clear(tabs);

@@ -1,4 +1,4 @@
-// 高級: inpainting, ControlNet, upscaling, RefMods and dials.
+// 附加功能: inpainting, ControlNet, upscaling, RefMods and dials.
 import { h, keyed } from "../core/dom.js";
 import { t } from "../core/i18n.js";
 import * as store from "../core/store.js";
@@ -31,7 +31,7 @@ export function mountAdvanced(box, { ws, b }) {
       d.hidden = show ? !show() : false;
       const x = on();
       dot.classList.toggle("on", !!x);
-      const s = x ? summary() : t("gen.off");
+      const s = x ? summary() : t(`gen.extra.${id}`);
       if (sum.textContent !== s) sum.textContent = s;
     });
     box.append(d);
@@ -69,7 +69,7 @@ export function mountAdvanced(box, { ws, b }) {
     summary: () => [fileOf(cat().controlnets, cn().file)?.name, cn().src === "edges" ? t("gen.cn.edges") : cardLabel(cn().src), num(cn().strength)].filter(Boolean).join(" · "),
     body: [
       toggle(b, {
-        path: "form.cn.on", label: t("gen.cn.on"), reason: noCn,
+        path: "form.cn.on", label: t("gen.cn.on"), reason: noCn, hint: () => t("gen.cn.what"),
         set: (v) => { b.set("form.cn.on", v); if (v && !cn().file && cat().controlnets?.[0]) b.set("form.cn.file", cat().controlnets[0].file); },
       }),
       when(b, h("div", { class: "g-stack" },
@@ -101,7 +101,7 @@ export function mountAdvanced(box, { ws, b }) {
         options: () => [["", t("gen.up.none")],
           ["latent", t("gen.up.latent"), b.eff?.remake ? t("gen.up.remake") : missing(cat().latent_upscalers, "models/latent_upscale_models")],
           ["pixel", t("gen.up.pixel")]],
-        hint: () => (up().mode === "" && missing(cat().latent_upscalers, "models/latent_upscale_models")) || (up().mode ? t(`gen.up.${up().mode}Note`) : ""),
+        hint: () => (up().mode === "" && missing(cat().latent_upscalers, "models/latent_upscale_models")) || t(up().mode ? `gen.up.${up().mode}Note` : "gen.up.noneNote"),
       }),
       when(b, h("div", { class: "g-stack" },
         select(b, { path: "form.up.file", label: t("gen.x.model"), options: () => listed(cat().latent_upscalers) }),

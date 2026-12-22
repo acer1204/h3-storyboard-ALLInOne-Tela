@@ -13,6 +13,7 @@ from typing import Any
 from . import forms, graph, loras, numbers
 from .errors import ApiError
 from .graph import Pass, Plan, canvas_frames
+from .prompts.stamp import wish_changed
 
 SIZE_WARN = 736
 LORA_FOLDER = "models/loras"
@@ -101,19 +102,19 @@ def fill_state(plan: Plan, item: Pass | None) -> tuple[bool, str]:
     if item is None or plan.kind == "pack":
         return False, "製作包的提示詞原樣送出"
     if item.mode not in forms.REF_MODES:
-        return False, "首尾幀和文生影片不補齊"
+        return False, "首尾幀和文生影片不用補格式"
     if plan.remake_model:
-        return False, "Remake 不補齊，提示詞原樣送出"
+        return False, "Remake 模型不用補格式"
     if not plan.form["auto_fill"]:
-        return False, "自動補齊已關閉"
+        return False, "已關閉自動補上格式"
     parts = forms.split_parts(item.prompt)
     if not parts:
         return False, "還沒有提示詞"
     done = [bool(_SECTIONS.search(p)) for p in parts]
     if any(done):
-        return False, "已經是六段式" if len(parts) == 1 or all(done) else "其中一段已是六段式"
+        return False, "提示詞已經有完整格式" if len(parts) == 1 or all(done) else "其中一段已經有完整格式"
     if not any(k.startswith("image") for k in item.sent) or not any(k.startswith("video") for k in item.sent):
-        return False, "要有送出的圖片和參考影片才會補齊"
+        return False, "要有圖片和參考影片才會補"
     return True, ""
 
 
@@ -142,8 +143,8 @@ def fill_preview(app: Any, draft: dict[str, Any], plan: Plan | None = None) -> d
             answer = app.comfy.plugin("POST", "/tela/studio/fill_preview",
                                       {"form": {**form, "prompt": part, "auto_fill": False}, "cards": cards, "remake": remake})
             rows.append({"prompt": str(answer.get("prompt") or part), "filled": False})
-        reason = "外掛沒有補齊，提示詞原樣送出"
-    note = "已補齊成六段式；素材編號是送給 tela 的順序" if filled else reason
+        reason = "外掛沒有補上格式，提示詞原樣送出"
+    note = "已補上格式；素材編號是送給引擎的順序" if filled else reason
     return {"prompt": forms.join_parts([r["prompt"] for r in rows]), "filled": filled, "note": note, "parts": rows}
 
 
@@ -203,11 +204,11 @@ class _Check:
     def server(self) -> None:
         comfy = getattr(self.app, "comfy", None)
         if comfy is None or not comfy.online:
-            self.block("comfy_offline", "連不上 ComfyUI，啟動後才能生成", actions=[("goto", "引擎頁")], route="engine")
+            self.block("comfy_offline", "ComfyUI 沒有開啟，打開後才能生成", actions=[("goto", "怎麼處理")], route="settings/service")
         else:
             tela = (comfy.status or {}).get("tela") or {}
             if tela.get("state") == "missing":
-                self.block("engine_missing", tela.get("error") or "找不到可用的 tela 引擎", actions=[("goto", "引擎頁")], route="engine")
+                self.block("engine_missing", tela.get("error") or "找不到可用的 tela 引擎", actions=[("goto", "打開引擎頁")], route="engine")
         needs = self.plan.join == "own" or any(e.code == "ffmpeg_missing" for e in self.plan.gone.values())
         if needs:
             try:
@@ -280,7 +281,7 @@ class _Check:
             file = re.split(r"[\\/]", wanted)[-1]
             if name == "":
                 link = TURBO_LINK if "turbo" in file.lower() else ""
-                self.block("preset_lora_missing", f"採樣預設「{plan.preset.get('name') or plan.preset_id}」要用的 LoRA 不在 {LORA_FOLDER}："
+                self.block("preset_lora_missing", f"採樣預設「{_preset(plan)}」要用的 LoRA 不在 {LORA_FOLDER}："
                            f"{file}。放進去後重新整理，或換一個採樣預設", "form.preset", file=file, folder=LORA_FOLDER,
                            actions=[("copy_link", "複製下載網址")] if link else [], **({"link": link} if link else {}))
             elif name:
@@ -293,7 +294,7 @@ class _Check:
             self.block("remake_model_missing", "Remake 預設需要 viggle_remake 的主模型或 LoRA。請換模型，或換一個採樣預設", "form.preset")
         elif ref and asked != plan.preset_id:
             why = "因為選了 Remake 模型" if plan.remake else "因為 LoRA 裡已有 Pika 加速"
-            self.warn("preset_changed", f"實際採用「{plan.preset.get('name') or plan.preset_id}」，{why}", "form.preset", preset=plan.preset_id)
+            self.warn("preset_changed", f"實際採用「{_preset(plan)}」，{why}", "form.preset", preset=plan.preset_id)
         if plan.remake_edit and (plan.remake or any(p.mode in forms.REF_MODES for p in self.renders)):
             self.block("remake_edit_model", "這是 Remake 的 edit 版模型，外掛沒有它需要的採樣設定，請改用 swap 版", "models.checkpoint")
         if not accels:
@@ -346,7 +347,7 @@ class _Check:
             if item.mode == "fl":
                 for key, name in (("first", "首幀"), ("last", "尾幀")):
                     if form[key] and f"image:{form[key]}" not in item.sent:
-                        self.block(f"{key}_missing", f"{lead}{name}選的圖片 {form[key]} 是空的", f"form.{key}", block=n)
+                        self.block(f"{key}_missing", f"{lead}{name}用的圖片 {form[key]} 還沒有放。請放入圖片，或改選別張", f"form.{key}", block=n)
             if item.block is not None and item.block["mode"] == "swap" and not plan.remake_model:
                 self.block("remake_model_missing", f"{lead}寫了 @mode swap，需要 viggle_remake 的主模型或 LoRA", "form.md.text", block=n)
             if item.mode not in forms.REF_MODES:
@@ -357,16 +358,16 @@ class _Check:
                 elif "video:1" in plan.aux:
                     if not (form["inpaint"]["on"] and form["inpaint"]["mask"] == "video:1") and "reserved" not in said:
                         said.add("reserved")
-                        self.block("video1_reserved", "人物替換的影片 1 是原片，不能同時當 ControlNet 控制素材。請改用「影片 1 的邊緣」",
+                        self.block("video1_reserved", "人物替換的影片 1 是原片，不能同時當 ControlNet 控制素材。請改用「影片 1 的線稿」",
                                    "form.cn.src")
                 elif "video1" not in said:
                     said.add("video1")
-                    self.block("video1_missing", "請在影片 1 放入要換人的原片", "cards.video:1")
+                    self.block("video1_missing", "請先在影片 1 放要換人的原片", "cards.video:1")
             elif not has_ref:
                 if n:
                     self.block("md_block_media", f"{lead}沒有任何圖片、影片或 RefMod，無法生成", "form.md.text", block=n)
                 else:
-                    self.block("media_missing", "多圖參考至少要有一張圖片、一段影片或一個 RefMod", "cards.image:1")
+                    self.block("media_missing", "請先放素材：至少一張圖片或一段影片", "cards.image:1")
             if plan.remake_model and "remake" not in said and (
                     "video:1" not in refs or not (any(k.startswith("image") for k in refs) or form["refmods"])):
                 said.add("remake")
@@ -377,7 +378,7 @@ class _Check:
                 picture = next((plan.cards[k] for k in item.sent if k.startswith("image")), None)
                 info = picture["info"] if picture else {}
                 value = numbers.nearest_ratio(info.get("w") or 0, info.get("h") or 0) or "16:9"
-                self.block("ratio_required", f"沒有影片 1 時要選畫面比例，不能用「跟隨素材」。建議 {value}", "form.ratio", block=n,
+                self.block("ratio_required", f"請選畫面比例。沒有影片 1 可以跟隨，建議 {value}", "form.ratio", block=n,
                            actions=[("ratio", f"改成 {value}")], value=value)
 
     def extras(self) -> None:
@@ -414,11 +415,11 @@ class _Check:
             source = "video:1" if cn["src"] == "edges" else cn["src"]
             missing = [p.n for p in self.renders if source not in p.written]
             if single_cards and (source not in plan.cards or missing):
-                text = ("ControlNet 選了「影片 1 的邊緣」，但影片 1 沒有送出或是空的" if cn["src"] == "edges"
+                text = ("ControlNet 選了「影片 1 的線稿」，但影片 1 沒有送出或是空的" if cn["src"] == "edges"
                         else f"ControlNet 的控制素材{forms.card_name(source)}是空的，或這一塊沒有送出")
                 self.block("cn_source_missing", text, "form.cn.src", block=missing[0] if source in plan.cards and missing else None)
             elif cn["src"] == "video:1" and plan.mode == "multi":
-                self.warn("cn_video1", "影片 1 當控制素材後就不再是動作參考。要沿用原片構圖，建議改選「影片 1 的邊緣」", "form.cn.src")
+                self.warn("cn_video1", "影片 1 當控制素材後就不再是動作參考。要沿用原片構圖，建議改選「影片 1 的線稿」", "form.cn.src")
             windowed = [p for p in self.renders if p.windowed]
             if windowed:
                 self.block("cn_windowed", "ControlNet 不能和分窗口一起使用。請關掉 ControlNet，或把長度縮到一個窗口以內", "form.cn.on",
@@ -607,7 +608,9 @@ class _Check:
                 if n:
                     self.block("block_prompt_empty", f"第 {n} 塊沒有提示詞", field, block=n)
                 else:
-                    self.block("prompt_empty", "請先寫提示詞", field)
+                    self.block("prompt_empty", "還沒有完整提示詞。可以讓 AI 照「想拍什麼」來寫，或自己寫"
+                               if plan.draft["ai"]["wish"].strip() and self.app.cfg.llm_url else "請先寫「完整提示詞」"
+                               if not self.app.cfg.llm_url else "請先在「想拍什麼」寫一句話，或自己寫「完整提示詞」", field)
                 continue
             tags = forms.tags_in(text)
             if item.mode not in forms.REF_MODES:
@@ -651,7 +654,7 @@ class _Check:
         if item.windowed and count and not guided and count != len(item.windows):
             self.confirm("window_parts", f"影片會分成 {len(item.windows)} 個窗口，提示詞有 {count} 段。"
                          + ("每個窗口都用同一段提示詞，動作會重複" if count == 1 else "段數不同，內容會對不上時間"), "form.prompt",
-                         actions=[("back", "回去修改"), ("split_shots", "按 Shot 分割"), ("llm_parts", "請 LLM 分段"), ("keep", "照樣生成")],
+                         actions=[("back", "回去修改"), ("split_shots", "按 [Shot] 標記分段"), ("llm_parts", "請 AI 分段"), ("keep", "照樣生成")],
                          windows=len(item.windows), parts=count)
 
     def canvas_length(self) -> None:
@@ -689,10 +692,10 @@ class _Check:
         ref = item.mode in forms.REF_MODES
         if filled:
             swap = item.mode == "replace"           # live test: one sentence often leaves the person of the clip unchanged
-            self.warn("autofill_on", "提示詞會自動補齊成六段式，可以先按「預覽補齊」看結果"
-                      + ("。只寫一句話時，人物常常換不乾淨，建議先用「AI 撰寫」寫出完整提示詞" if swap else ""), "form.auto_fill")
+            self.warn("autofill_on", "送出時會自動補上模型需要的格式"
+                      + ("。只寫一句話時，人物常常換不乾淨，建議先請 AI 撰寫完整提示詞" if swap else ""), "form.auto_fill")
         elif ref and form["auto_fill"] and not plan.remake_model and item.prompt.strip():
-            self.warn("autofill_off", f"不會自動補齊六段式：{reason}", "form.auto_fill")
+            self.warn("autofill_off", f"這次照原文送出：{reason}", "form.auto_fill")
         if filled:
             self.same_person(item)
         looks = {f"image:{n}": look for n, look in form["looks"].items() if set(look) - {"scene"}}
@@ -701,7 +704,7 @@ class _Check:
             return
         if not filled:
             if not (plan.draft["stamp"] and plan.draft["ai"]["looks_in_text"]):
-                self.warn("looks_unused", "人物／環境卡只在自動補齊六段式時才會用到，這次不會送出", "form.looks", actions=write)
+                self.warn("looks_unused", "人物／環境卡只在自動補上格式時才會用到，這次不會送出", "form.looks", actions=write)
             return
         pictures = [k for k in item.sent if k.startswith("image")]
         lost = [k for k in looks if k not in pictures]
@@ -737,7 +740,7 @@ class _Check:
                     and not (first and plan.cards[k]["person"] == first)
                     and not (plan.form["looks"].get(k.split(":")[1]) or {}).get("scene")]
         if doubtful and not (scene and len(pictures) == 2):
-            self.warn("same_person_cards", f"自動補齊會把{_names([pictures[0], *doubtful])}當成同一個人。不是同一個人時，請自己寫清楚每張圖的用途",
+            self.warn("same_person_cards", f"自動補上格式時，會把{_names([pictures[0], *doubtful])}當成同一個人。不是同一個人時，請自己寫清楚每張圖的用途",
                       "form.auto_fill")
 
     def stamp(self) -> None:
@@ -754,7 +757,10 @@ class _Check:
             return
         finally:
             _busy.on = False
-        rewrite = ("rewrite", "重新撰寫")
+        rewrite = ("rewrite", "請 AI 重寫")
+        if wish_changed(draft):
+            self.confirm("wish_changed", "「想拍什麼」改過了，但「完整提示詞」還是照舊的那句寫的", "ai.wish",
+                         actions=[rewrite, ("keep", "照舊的提示詞生成")])
         stale = [str(x) for x in answer.get("stale") or []]
         if stale:
             self.warn("prompt_stale", "提示詞寫好之後，設定已經改變：" + "、".join(stale[:6]), self.text_field,
@@ -764,7 +770,7 @@ class _Check:
             errors = [e for part in answer.get("parts") or [] for e in part.get("errors") or []]
             if errors:
                 texts = [str(e.get("text") or e.get("code") or "") if isinstance(e, dict) else str(e) for e in errors[:4]]
-                self.confirm("prompt_failed", "LLM 寫的提示詞沒有通過檢查：" + "；".join(texts), self.text_field,
+                self.confirm("prompt_failed", "AI 寫的提示詞沒有通過檢查：" + "；".join(texts), self.text_field,
                              actions=[("back", "回去修改"), rewrite, ("keep", "照樣生成")], count=len(errors))
 
     # -- length, memory, output
@@ -783,7 +789,7 @@ class _Check:
                 follow = guided and form["follow"]
                 actions = [("trim10", "截取前 10 秒")] if follow else []
                 actions += [("by_cuts", "按鏡頭分段")] if guided else []
-                actions += [] if form["cn"]["on"] else [("windows", "開啟分窗口")]
+                actions += [] if form["cn"]["on"] else [("windows", "分段計算（分窗口）")]
                 actions += [] if follow else [("seconds10", "改成 10 秒")]
                 self.confirm("long_pass", f"這次一次要算 {worst.frames} 幀（{worst.frames / numbers.FPS:.1f} 秒），{limit}{tail}",
                              "cards.video:1" if follow else "form.seconds", actions=[*actions, keep], frames=worst.frames)
@@ -824,20 +830,26 @@ class _Check:
         if windowed and cfg > 1:
             self.warn("cfg_windows", "分窗口時 CFG 固定為 1", "form.cfg")
         if form["neg"].strip() and self.renders and (windowed or cfg <= 1):
-            self.warn("neg_inactive", "分窗口時沒有負面提示詞" if windowed else "CFG 是 1 時負面提示詞沒有作用", "form.neg")
+            self.warn("neg_inactive", "分窗口時不使用反向提示詞" if windowed else "CFG 是 1 時不使用反向提示詞", "form.neg")
         if plan.unsent and plan.kind != "pack":
             groups: dict[str, list[str]] = {}
             for row in plan.unsent:
                 groups.setdefault(row["reason"], []).append(row["card"])
             text = "；".join(f"{_names(keys)}（{reason}）" for reason, keys in groups.items())
-            self.warn("cards_unsent", f"這些素材不會當參考送出：{text}", f"cards.{plan.unsent[0]['card']}", cards=plan.unsent)
+            self.warn("cards_unsent", f"這些素材這次不會送給模型當參考：{text}", f"cards.{plan.unsent[0]['card']}", cards=plan.unsent)
         silent = [k for k in forms.CARD_KEYS if k.startswith("audio") and any(k in p.sent for p in self.renders)
                   and not plan.cards[k]["desc"].strip()]
         if silent:
-            self.warn("desc_missing_audio", f"{_names(silent)}沒有說明。LLM 聽不到聲音，寫提示詞前請填內容，例如誰在說什麼", f"cards.{silent[0]}")
+            self.warn("desc_missing_audio", f"{_names(silent)}沒有說明。AI 聽不到聲音，請 AI 撰寫前先填內容，例如誰在說什麼", f"cards.{silent[0]}")
 
 
 # ---------------------------------------------------------------- numbers
+
+def _preset(plan: Plan) -> str:
+    """The name the page shows (gen.preset.* in static/js/i18n/gen.js)."""
+    names = {"turbo8": "快速 8 步", "std25": "標準 25 步", "pika6": "Pika 6 步", "default": "引擎自動", "remake": "Remake 6 步"}
+    return names.get(plan.preset_id) or str(plan.preset.get("name") or plan.preset_id)
+
 
 def _digests(text: str) -> set[str]:
     return {hashlib.sha256(t.encode("utf-8", "replace")).hexdigest() for t in (text, text.strip())}
@@ -1015,7 +1027,7 @@ def run(app: Any, draft: dict[str, Any], *, fill: bool = False, prompt: bool = T
     out["loras"], out["triggers"] = graph.lora_list(plan), plan.words
     out["reload"] = _reload(app, plan)
     if out["reload"]["will"]:
-        check.warn("reload", "模型會重新載入，第一次會比較久。改變的是：" + "、".join(out["reload"]["changes"]), "models.checkpoint")
+        check.warn("reload", "這次要先重新載入模型，會比較久。改變的是：" + "、".join(out["reload"]["changes"]), "models.checkpoint")
     out["film"] = _film(plan)
     item = plan.main
     out["output"] = output_example(app, plan.form["output"]["prefix"], item.size if item else None) \
@@ -1027,7 +1039,7 @@ def run(app: Any, draft: dict[str, Any], *, fill: bool = False, prompt: bool = T
         if plan.kind == "single" and jobs is not None:
             out["same_as"] = jobs.same_hash(out["hash"]) or ""
             if out["same_as"]:
-                check.confirm("same_graph", "設定和種子跟之前的一次完全相同，ComfyUI 不會重新生成", "seed.value",
+                check.confirm("same_graph", "還沒有改任何東西，現在生成會得到同一支影片", "seed.value",
                               actions=[("new_seed", "換種子"), ("show", "看上次結果"), ("keep", "仍要送出")], job=out["same_as"])
     if fill:
         try:

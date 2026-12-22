@@ -2,6 +2,7 @@
 import { h, clear, keyed } from "../core/dom.js";
 import { icon } from "../core/icons.js";
 import { t } from "../core/i18n.js";
+import * as api from "../core/api.js";
 import * as store from "../core/store.js";
 import { current, go } from "../core/router.js";
 import { sheet } from "../core/ui.js";
@@ -59,9 +60,11 @@ function counters() {
   return out;
 }
 
-function navLink(item, extra) {
-  return h("a", { class: "nav", href: `#/${item.path}`, "data-path": item.path, ...extra },
-    icon(item.icon), h("span", null, t(`shell.nav.${item.label}`)), h("span", { class: "cnt" }));
+/** tips = what the page is for, as a second line; else it is the tooltip. */
+function navLink(item, tips) {
+  const name = t(`shell.nav.${item.label}`), tip = t(`shell.tip.${item.label}`);
+  return h("a", { class: "nav", href: `#/${item.path}`, "data-path": item.path, title: tips ? null : `${name}：${tip}` },
+    icon(item.icon), h("span", null, name, tips && h("small", null, tip)), h("span", { class: "cnt" }));
 }
 
 function paintLinks(root) {
@@ -82,26 +85,31 @@ function paintLinks(root) {
 
 const TELA_DOT = { idle: "up", parked: "up", busy: "run", loading: "wait", stopped: "", missing: "down", unknown: "" };
 
+/** [dot, text, page that says more, tooltip] */
 function stateLines() {
   const st = store.get("status");
   const up = store.get("online") !== false;
   const lines = [];
-  if (!up) lines.push(["down", t("shell.st.server")]);
-  else if (!st) lines.push(["wait", t("shell.st.checking")]);
+  if (!up) lines.push(["down", t("shell.st.server"), "settings/service", t("shell.ban.server")]);
+  else if (!st) lines.push(["wait", t("shell.st.checking"), "settings/service"]);
+  else if (!st.comfy.online) lines.push(["down", t("shell.st.comfyDown"), "settings/service", t("shell.ban.comfy")]);
   else {
-    lines.push([st.comfy.online ? "up" : "down", t(st.comfy.online ? "shell.st.comfyUp" : "shell.st.comfyDown")]);
-    const tela = st.tela?.state || "unknown";
-    lines.push([st.comfy.online ? TELA_DOT[tela] : "", t(`shell.tela.${st.comfy.online ? tela : "unknown"}`)]);
+    lines.push(["up", t("shell.st.comfyUp"), "settings/service"]);
+    if (!st.plugin.ok) lines.push(["down", t("shell.eng.noPlugin"), "engine", t("shell.ban.plugin")]);
+    else {
+      const tela = st.tela?.state || "unknown";
+      lines.push([TELA_DOT[tela], t(`shell.tela.${tela}`), "engine", t(`shell.telaText.${tela}`)]);
+    }
   }
-  if ((store.get("unsaved") || []).length) lines.push(["wait", t("shell.st.unsaved")]);
+  if ((store.get("unsaved") || []).length) lines.push(["wait", t("shell.st.unsaved"), "", t("shell.st.unsavedText")]);
   return lines;
 }
 
 function paintState(box) {
-  keyed(box, stateLines(), (_, i) => i,
-    () => h("div", { class: "sh-stat" }, h("span", { class: "dot" }), h("span")),
-    (el, [dot, text]) => {
-      el.title = text;
+  keyed(box, stateLines(), ([, , path], i) => `${i}${path}`,
+    ([, , path]) => h(path ? "a" : "div", { class: "sh-stat", href: path ? `#/${path}` : null }, h("span", { class: "dot" }), h("span")),
+    (el, [dot, text, , tip]) => {
+      el.title = tip || text;
       el.firstChild.className = `dot ${dot}`;
       if (el.lastChild.textContent !== text) el.lastChild.textContent = text;
     });
@@ -119,7 +127,7 @@ function mountSide(app, side) {
     onclick: () => setSide(!app.classList.contains("collapsed")) }, icon("menu", 18));
   const nav = h("nav", { class: "sidenav", "aria-label": t("shell.nav") },
     NAV.map(({ sec, items }) => [h("div", { class: "navsec" }, t(`shell.sec.${sec}`)),
-      items.map((item) => navLink(item, { title: t(`shell.nav.${item.label}`) }))]));
+      items.map((item) => navLink(item))]));
   const state = h("div", { class: "sh-rows" });
   side.append(h("div", { class: "sidetop" }, btn, h("div", { class: "brand" }, "H3 Storyboard Tela", h("small", null, t("shell.tagline")))),
     nav, h("div", { class: "sidefoot" }, state, themeSwitch()));
@@ -132,20 +140,24 @@ export function openMore() {
   const box = h("div", null);
   const state = h("div", { class: "sh-rows hint" });
   box.append(...NAV.filter((s) => s.sec !== "make").map(({ sec, items }) => h("div", null,
-    h("div", { class: "navsec" }, t(`shell.sec.${sec}`)), h("div", { class: "sh-more" }, items.map((i) => navLink(i))))));
+    h("div", { class: "navsec" }, t(`shell.sec.${sec}`)), h("div", { class: "sh-more" }, items.map((i) => navLink(i, true))))));
   box.append(h("div", { class: "row sh-gap" }, themeSwitch(true)), state);
   const paint = () => { paintLinks(box); paintState(state); };
   paint();
   const offs = ["jobs", "promptJobs", "status", "online", "unsaved"].map((k) => store.on(k, paint));
   const dlg = sheet({ title: t("shell.nav.more"), body: box, onClose: () => offs.forEach((off) => off()) });
-  box.addEventListener("click", (e) => { if (e.target.closest("a.nav")) dlg.close(); });
+  box.addEventListener("click", (e) => { if (e.target.closest("a")) dlg.close(); });
 }
 
 function mountPhone(bar) {
   bar.setAttribute("aria-label", t("shell.nav"));
   for (const p of PHONE) {
     bar.append(h("button", { class: "nav", type: "button", "data-id": p.id,
-      onclick: () => { if (p.id === "more") openMore(); else go(p.path || "gen"); } },
+      onclick: () => {
+        if (p.id === "more") openMore();
+        else if (p.id === "gen" && current().name === "gen") window.scrollTo(0, 0);      // never away from what was typed
+        else go(p.path || "gen");
+      } },
     icon(p.icon), h("span", null, t(`shell.nav.${p.label}`)), h("span", { class: "cnt" })));
   }
 }
@@ -180,25 +192,38 @@ function bannerList() {
   if (store.get("online") === false) out.push({ id: "server", bad: true, text: t("shell.ban.server") });
   if (/^v\d/.test(page) && server && page !== server) {
     out.push(older(page, server)
-      ? { id: "page", text: t("shell.ban.pageOld", { page, server }), label: t("shell.reload"), run: () => location.reload() }
+      ? { id: "page", text: t("shell.ban.pageOld", { server }), label: t("shell.reload"), run: () => location.reload() }
       : { id: "page", text: t("shell.ban.serverOld", { page, server }) });
   }
   if (store.get("online") !== false && st) {
-    const { name } = current();
-    if (!st.comfy.online) {
-      out.push({ id: "comfy", text: t("shell.ban.comfy"), label: name === "settings" ? "" : t("shell.nav.settings"), run: () => go("settings", { sub: "service" }) });
+    const { name, sub } = current();
+    if (!st.comfy.online) {                                  // that page shows the steps itself
+      if (name !== "settings" || sub !== "service") out.push({ id: "comfy", text: t("shell.ban.comfy"), label: t("shell.ban.comfyGo"), run: () => go("settings", { sub: "service" }) });
     } else if (!st.plugin.ok) out.push({ id: "plugin", bad: true, text: t("shell.ban.plugin") });
     else if (st.tela?.state === "missing") {
-      out.push({ id: "tela", bad: true, text: t("shell.ban.tela"), label: name === "engine" ? "" : t("shell.nav.engine"), run: () => go("engine") });
+      out.push({ id: "tela", bad: true, text: t("shell.ban.tela"), label: name === "engine" ? "" : t("shell.ban.telaGo"), run: () => go("engine") });
+    } else if (store.get("firstRun") && !store.get("jobs")?.size && name === "gen" && sub !== "t2v") {
+      out.push({ id: "start", info: true, text: t("shell.ban.start"), label: t("shell.ban.startGo"), run: () => go("gen", "t2v"), close: started });
     }
   }
   return out;
 }
 
+const started = () => { local.set("started", "1"); store.set("firstRun", false); };
+
+/** Nothing was ever made here: the way to the simplest page is shown until it is used or closed. */
+async function lookForFirstRun() {
+  if (local.get("started")) return;
+  try {
+    if ((await api.get("/api/history?limit=1")).rows.length) started(); else store.set("firstRun", true);
+  } catch { /* the hint can wait */ }
+}
+
 function paintBanners(box) {
   keyed(box, bannerList(), (b) => `${b.id}|${b.text}|${b.label || ""}`,
-    (b) => h("div", { class: `sh-banner${b.bad ? " bad" : ""}`, role: "status" }, icon(b.bad ? "error" : "warn"), h("span", null, b.text),
-      b.label && h("button", { class: "btn ghost mini", type: "button", onclick: b.run }, b.label)));
+    (b) => h("div", { class: `sh-banner${b.bad ? " bad" : b.info ? " info" : ""}`, role: "status" }, icon(b.bad ? "error" : b.info ? "info" : "warn"), h("span", null, b.text),
+      b.label && h("button", { class: "btn ghost mini", type: "button", onclick: b.run }, b.label),
+      b.close && h("button", { class: "iconbtn", type: "button", title: t("shell.close"), "aria-label": t("shell.close"), onclick: b.close }, icon("close", 14))));
 }
 
 /** Builds the frame and keeps it up to date. Returns paint() for route changes. */
@@ -209,8 +234,13 @@ export function mountShell() {
   const banners = document.getElementById("banners");
   const state = mountSide(app, side);
   mountPhone(bar);
-  const paint = () => { paintLinks(side); paintPhone(bar); paintState(state); paintBanners(banners); };
-  for (const key of ["jobs", "promptJobs", "status", "online", "unsaved", "update", "serverVersion"]) store.on(key, paint);
+  const paint = () => {
+    const { name, sub } = current();
+    if (name === "gen") local.set("view", sub);              // also for the page that was opened first
+    paintLinks(side); paintPhone(bar); paintState(state); paintBanners(banners);
+  };
+  for (const key of ["jobs", "promptJobs", "status", "online", "unsaved", "update", "serverVersion", "firstRun"]) store.on(key, paint);
   paint();
+  lookForFirstRun();
   return paint;
 }

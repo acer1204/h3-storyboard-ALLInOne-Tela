@@ -356,7 +356,7 @@ class _Import:
             elif key in node.links:
                 self.warn(f"Tela 模型節點的 {key} 接了其他節點，沒有匯入")
         if str(node.values.get("vram_budget") or "自动") != "自动" or str(node.values.get("tela_path") or "").strip():
-            self.warn("顯存預算和 tela 位置沒有匯入，請在引擎頁設定")
+            self.warn("顯示卡記憶體上限和 tela 位置沒有匯入，請在「引擎」頁設定")
         rows: list[dict[str, Any]] = []
         seen: set[str] = set()
         stack = self.feeding(node, "lora_stack", STACK)

@@ -135,8 +135,8 @@ class Request:
             if note:
                 self.degraded.append(note)
         if self.need() > self.room():
-            raise ApiError(422, "llm_error", f"內容放不進語言模型的上下文：約需 {self.need()}，可用 {self.room()}（上下文 {self.n_ctx}）。"
-                           "請調大上下文，或減少圖片和文字" + ("，或縮短「模型經驗」裡自己寫的部分" if self.learned["manual"] else ""), {"retry": False})
+            raise ApiError(422, "llm_error", f"內容太長，AI 一次讀不完：約需 {self.need()} tokens，可用 {self.room()}（可讀長度 {self.n_ctx}）。"
+                           "請把語言模型的可讀長度（context）調大，或減少圖片和文字" + ("，或縮短「模型經驗」裡自己寫的部分" if self.learned["manual"] else ""), {"retry": False})
 
     def room(self) -> int:
         return budget.room(self.n_ctx, self.max_tokens)
@@ -252,7 +252,7 @@ def run(ctx: Any, spec: Spec, *, retries: int, previous: str = "") -> dict[str, 
             return _loop(ctx, spec, request, retries)
         except Overflow:
             if attempt:
-                raise ApiError(502, "llm_error", "內容放不進語言模型的上下文，請在設定填入正確的 llm_ctx", {"retry": False}) from None
+                raise ApiError(502, "llm_error", "內容太長，AI 一次讀不完。請到「系統設定」填入正確的「AI 可讀長度」", {"retry": False}) from None
     raise AssertionError
 
 

@@ -28,7 +28,7 @@ def _models(app: Any) -> Path:
     root = app.cfg.media_root
     folder = root.parent / "models" if root is not None else None
     if folder is None or not folder.is_dir():
-        raise ApiError(422, "preflight_failed", "找不到 ComfyUI 的 models 資料夾，請先在設定填入 output 資料夾", {"issues": []})
+        raise ApiError(422, "preflight_failed", "找不到 ComfyUI 的 models 資料夾，請先到「系統設定 → 連線與伺服器」填寫 ComfyUI output 資料夾", {"issues": []})
     return folder
 
 
@@ -102,7 +102,7 @@ def _idle(app: Any) -> None:
 
 def _ascii(path: Path) -> Path:
     if not str(path).isascii():
-        raise _missing("path_not_ascii", "tela 讀不了含中文的路徑，請把資料夾（data_dir）放到只有英文的路徑")
+        raise _missing("path_not_ascii", "tela 讀不了含中文的路徑，請把「資料存放位置」改到只有英文的路徑")
     return path
 
 
@@ -127,7 +127,7 @@ def make(app: Any, ref: dict, name: str, label: str, size: str) -> dict:
         raise ApiError(409, "exists", f"已經有名為 {name} 的 RefMod，不會覆蓋，請換一個檔名")
     exe = app.engine.exe() if app.engine is not None else None
     if exe is None or not Path(exe).is_file():
-        raise _missing("engine_missing", "找不到 tela 引擎的程式檔，請先在引擎頁確認引擎可用")
+        raise _missing("engine_missing", "找不到 tela 引擎的程式檔，請先到「引擎」頁確認引擎可用")
     find_vae(models)
     _ascii(app.store.root)
     _idle(app)

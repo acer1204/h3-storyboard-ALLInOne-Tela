@@ -672,7 +672,7 @@ class Packs:
         text = str(given or "").strip().strip('"')
         roots = [Path(str(root)) for root in self.app.cfg.pack_roots]
         if not roots:
-            raise ApiError(400, "bad_path", "還沒有設定可以讀製作包的資料夾：請在 config.json 的 pack_roots 加入，"
+            raise ApiError(400, "bad_path", "還沒有指定可以讀取的資料夾：請到「系統設定 → 連線與伺服器」填寫製作包資料夾，"
                                             "或改用 ZIP 上傳")
         try:
             path = Path(text)
@@ -681,7 +681,7 @@ class Packs:
         except (OSError, ValueError, RuntimeError):
             ok = False
         if not ok:
-            raise ApiError(400, "bad_path", "這個資料夾不在允許的製作包資料夾（pack_roots）之下")
+            raise ApiError(400, "bad_path", "只能讀取「系統設定 → 連線與伺服器」裡指定的製作包資料夾")
         return real
 
     def add_folder(self, given: str) -> dict[str, Any]:

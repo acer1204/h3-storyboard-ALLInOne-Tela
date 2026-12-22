@@ -4,7 +4,7 @@ import { post } from "../core/api.js";
 import { ask, toast } from "../core/ui.js";
 import * as draft from "../core/draft.js";
 import { go } from "../core/router.js";
-import { errText, refKey, waitTask } from "./util.js";
+import { clone, errText, refKey, waitTask } from "./util.js";
 
 const found = new Map(); // file -> {cuts, duration}; kept while the page is open
 
@@ -26,6 +26,20 @@ export function shotsOf(r, duration) {
   const out = [];
   for (let i = 0; i + 1 < at.length; i++) if (at[i + 1] - at[i] >= 0.3) out.push([at[i], at[i + 1]]);
   return out;
+}
+
+/** Takes video 1, the pictures and the wish of 人物替換 along to 長片換人. */
+export function toFilm(ws) {
+  const from = draft.get(ws);
+  const before = draft.get("rfilm");
+  const cards = Object.fromEntries(Object.entries(from.cards).filter(([k]) => k === "video:1" || k.startsWith("image:")));
+  draft.edit("rfilm", (set) => {
+    for (const k of Object.keys(before.cards)) if (!cards[k]) set(`cards.${k}`, undefined);
+    for (const [k, c] of Object.entries(cards)) set(`cards.${k}`, clone(c));
+    if (from.ai.wish.trim()) set("ai.wish", from.ai.wish);
+  }, "gen");
+  go("rfilm");
+  toast(t("gen.film.done"), { kind: "ok", ms: 9000, action: { label: t("gen.undo"), run: () => draft.replace("rfilm", before, "undo") } });
 }
 
 /** 按鏡頭分段: one block per shot, as a storyboard in the workspace md. Resolves to true when it is open. */

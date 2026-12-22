@@ -17,7 +17,6 @@ import { followJob } from "../films/states.js";
 import { ranges, isUnwritten } from "../films/doc.js";
 
 const WS = "md";
-const PANES = ["blocks", "media", "settings"];
 
 export function mount(el) {
   ensureCss();
@@ -66,17 +65,13 @@ export function mount(el) {
       btn(t("films.md.export"), () => md.exportMd(), { ic: "download" }), btn(t("films.md.leave"), () => loading(() => md.leave()), { ic: "exit" }));
     dropZone(bar, { onFiles: files });
 
-    // panes on narrow screens
-    const tabs = E("div", { class: "tabs fm-tabs", role: "tablist", "aria-label": t("films.md.title") });
     const root = E("div", { class: "fm-film" });
-    const tabEls = PANES.map((p) => { const b = E("button", { type: "button", class: "tab", role: "tab", on: { click: () => pane(p) } }, t(`films.pane.${p}`)); tabs.append(b); return b; });
-    function pane(p) { root.dataset.pane = p; PANES.forEach((x, i) => { tabEls[i].classList.toggle("on", x === p); tabEls[i].setAttribute("aria-selected", String(x === p)); }); }
 
     // centre
     const jobline = E("div", { hidden: true }), stageBox = E("div", { class: "fm-stage", hidden: true });
     const trouble = E("div", { "aria-live": "polite" });
     const render = seg([["blocks", t("films.render.blocks")], ["whole", t("films.render.whole")]], draft.get(WS).form.md.render, (v) => draft.patch(WS, "form.md.render", v, "films"), { label: t("films.render.title"), small: false });
-    const renderHint = hint(""), joinBox = E("div"), wholeBox = E("div");
+    const runSum = E("b"), renderHint = hint(""), joinBox = E("div"), wholeBox = E("div");
     const work = E("div", { class: "fm-work" }), listBox = E("div"), sideTabs = E("div", { class: "seg sm fm-seg", role: "tablist", "aria-label": t("films.ed.views") }), editBox = E("div", { class: "fm-edbox" });
     const views = { block: t("films.ed.view_block"), head: t("films.ed.view_head"), raw: t("films.ed.view_raw") };
     let part = null, view = "", editor = null;
@@ -93,12 +88,14 @@ export function mount(el) {
       else part = k === "head" ? mountHeaderEditor(host) : mountRaw(host);
       if (editor && blocks.current()) editor.show(blocks.current());
     }
-    work.append(listBox, E("div", { class: "fm-detail" }, E("div", { class: "row fm-dtabs" }, sideTabs), editBox));
+    // where the editor stands beside the list these two would be there twice; the style sheet decides
+    const show = (k) => { showView(k); work.classList.add("detail"); };
+    work.append(E("div", null, E("div", { class: "row fm-lviews" }, hint(t("films.blocks.tap")), btn(views.head, () => show("head")), btn(views.raw, () => show("raw"))), listBox), E("div", { class: "fm-detail" }, E("div", { class: "row fm-dtabs" }, sideTabs), editBox));
     const blocks = mountBlocks(listBox, { ws: WS, onSelect: (n) => { showView("block"); editor.show(n); work.classList.add("detail"); if (window.matchMedia("(max-width:860px)").matches) work.scrollIntoView({ block: "start" }); } });
     s.add(blocks); s.add(() => part && part.unmount());
 
     // side
-    const modeBox = E("div"), mediaBox = E("div"), timeBox = E("div"), setBox = E("div", { class: "fm-pset" });
+    const modeBox = E("div", { class: "fm-modebox" }), mediaBox = E("div"), timeBox = E("div"), setBox = E("div", { class: "fm-pset" });
     s.add(mountMode(modeBox, { ws: WS }));
     s.add(mountMedia(mediaBox, { ws: WS, kinds: ["image", "video", "audio"], roles: false }));
     s.add(mountSettings(setBox, { ws: WS, groups: ["common", "window", "sampling", "output", "advanced", "face"] }));
@@ -107,18 +104,16 @@ export function mount(el) {
       const want = !!draft.get(WS).cards["video:1"] && ["multi", "replace"].includes(draft.get(WS).form.mode);
       if (want && !line) line = mountTimeline(timeBox, { ws: WS, card: "video:1" });
       if (!want && line) { line.unmount(); line = null; put(timeBox); }
-      timeBox.hidden = !want;
+      timeBox.hidden = !want; mediaBox.classList.toggle("fm-hastl", want);
     };
     s.add(() => line && line.unmount());
 
-    const barBox = E("div");
-    root.append(
-      E("div", { class: "fm-pblocks" }, jobline, stageBox, trouble,
-        E("section", { class: "panel" }, E("div", { class: "fm-g2 fm-runopts" }, E("div", null, fld(t("films.render.title"), render.el, { field: "form.md.render" }), renderHint), joinBox), wholeBox),
-        E("section", { class: "panel fm-list-panel", "data-field": "form.md" }, work), timeBox),
-      E("div", { class: "fm-side" }, E("div", { class: "fm-pmedia" }, E("section", { class: "panel" }, modeBox), panel(t("films.set.media"), t("films.set.media_md"), mediaBox)), setBox));
-    put(body, bar, tabs, root, barBox);
-    pane("blocks");
+    const barBox = E("div", { class: "fm-topbar" });
+    root.append(jobline, stageBox, trouble,
+        panel(t("films.set.media"), t("films.set.media_md"), modeBox, mediaBox), timeBox,
+        E("section", { class: "panel fm-list-panel", "data-field": "form.md" }, work),
+        E("details", { class: "panel g-fold" }, E("summary", null, runSum, E("span", { class: "g-foldnote" })), E("div", { class: "g-foldbody" }, E("div", { class: "fm-g2 fm-runopts" }, E("div", null, fld(t("films.render.title"), render.el, { field: "form.md.render" }), renderHint), joinBox), wholeBox)), setBox);
+    put(body, bar, barBox, root);
     showView("block");
     s.add(mountJoin(joinBox, { ws: WS }));
     const go_ = s.add(mountBar(barBox, { ws: WS, reason, title: () => title(), before: md.settle }));
@@ -156,6 +151,7 @@ export function mount(el) {
       meta.textContent = p ? t("films.md.meta", { n: p.doc.blocks.length, len: secs(p.seconds) }) + (st.loading ? " · " + t("films.checking") : "") : "";
       const whole = d.form.md.render === "whole";
       render.set(d.form.md.render);
+      runSum.textContent = t(whole ? "films.render.sum_whole" : d.film.join === "none" ? "films.render.sum_none" : "films.render.sum_join");
       renderHint.textContent = t(whole ? "films.render.whole_hint" : "films.render.blocks_hint");
       put(wholeBox, whole && p && p.whole ? windowMap(p) : null);
       const list = [];
@@ -186,11 +182,9 @@ export function mount(el) {
       const x = ev.detail || {};
       if (x.ws !== WS) return;
       const f = String(x.field || "");
-      if (/^cards\./.test(f) || f === "form.mode") pane("media");
-      else if (/^(form\.md|film)\b/.test(f) || !f) {
-        pane("blocks");
+      if (/^(form\.md|film)\b/.test(f) || !f) {
         if (x.block) { showView("block"); editor.show(Number(x.block)); work.classList.add("detail"); } else if (f === "form.md.text") { showView("raw"); work.classList.add("detail"); }
-      } else pane("settings");
+      }
       reveal(root, f);
     });
     info();
