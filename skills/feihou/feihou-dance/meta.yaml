@@ -1,0 +1,17 @@
+display-name-zh: 小肥猴舞蹈动作迁移
+version: 0.1.0
+tag-en: "Video Generation"
+tag-cn: "视频生成"
+complete-tags-en:
+  - "Video Generation / Planning"
+  - "Video Generation / Creative Generation"
+complete-tags-cn:
+  - "视频生成 / 计划制定"
+  - "视频生成 / 创作生成"
+summary-en: "Write MiniMax H3 dance prompts and shot-list markdown, choosing at the start between motion transfer onto a new scene and person replacement in the original video."
+summary-cn: "为 MiniMax H3 写舞蹈提示词和分镜 md，开工先选动作迁移（换场景）或人物替换（保留原片）。"
+desc-en: "For creators turning a reference dance video into a new dance film with FeiHou Easy H3. The skill first asks whether to transfer the motion onto a character in a new scene or replace the dancer in the original video, then writes six-section prompts or a runnable shot-list markdown using tested rules: full-body and face-close-up roles, opening background lock, realism sentence, changing expressions, club lighting that sweeps across the dancer, and a camera that follows the dance."
+desc-cn: "面向要把参考舞蹈视频做成新舞蹈视频的创作者，用于 FeiHou Easy H3。Skill 开工先问是把动作迁移到新场景里的人物上，还是在原视频里替换舞者，再按实测规则写六段式提示词或可直接跑的分镜 md：全身图和脸部特写分工、开头背景锁定、真实画质句、不时变化的表情、动态灯光下的人物受光、摄像机跟随舞者摆动。"
+author-en: "FeiHou"
+author-cn: "肥猴"
+source: local

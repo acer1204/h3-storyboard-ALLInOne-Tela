@@ -1,0 +1,6 @@
+interface:
+  display_name: "肥猴数字人 · H3 / Seedance 双模型版"
+  short_description: "数字人二十项用途（含视频教程 Avatar），先选 H3 或 Seedance 与 md / HTML 制作包，再生成中文分镜提示词"
+  default_prompt: "使用 $feihou-digital-human-h3-seedance 制作数字人提示词包，先让我单选 H3 或 Seedance、只生成 md 还是完整 HTML 制作包，再确认用途、素材、台词和大纲。"
+policy:
+  allow_implicit_invocation: true

@@ -1,0 +1,6 @@
+interface:
+  display_name: "FeiHou MV Storyboard Prompts Plus"
+  short_description: "Create H3 prompts, optional lyric alignment, asset supplementation, and MV HTML packages"
+  default_prompt: "Use $feihou-mv-storyboard-prompts-plus to turn my existing song, lyrics, and reference images into a paced MiniMax H3 storyboard, GPT Image 2 asset prompts, and production HTML pages."
+policy:
+  allow_implicit_invocation: true

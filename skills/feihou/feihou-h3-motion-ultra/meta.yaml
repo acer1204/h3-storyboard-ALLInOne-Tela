@@ -1,0 +1,17 @@
+display-name-zh: 小肥猴一键动作迁移&人物替换·终极版
+version: 1.4.0
+tag-en: "Video Generation"
+tag-cn: "视频生成"
+complete-tags-en:
+  - "Video Generation / Planning"
+  - "Video Generation / Creative Generation"
+complete-tags-cn:
+  - "视频生成 / 计划制定"
+  - "视频生成 / 创作生成"
+summary-en: "Write MiniMax H3 Ref2VA person-replacement and motion-transfer shot md files for the FeiHou Easy H3 motion nodes: first pick replacement or transfer, then the mode (long with hard cuts, long with few cuts via Remake + context windows, short with hard cuts; or frame-window, context-window or Remake-context transfer)."
+summary-cn: "为 FeiHou Easy H3 动作迁移节点写人物替换 / 动作迁移分镜 md：先选人物替换或动作迁移，人物替换再选硬切转场长视频、无（少）切镜长视频、硬切转场短视频，动作迁移再选帧窗口、上下文窗口或 Remake 上下文（原片画布、人和背景一起换）。"
+desc-en: "For creators who swap the person in a reference video for a character image, or have the character perform the video's motion in a new scene, with MiniMax H3 Ref2VA and the FeiHou Easy H3 nodes. It first asks replacement or transfer. Replacement then picks long with many hard cuts (TransNetV2, per-shot blocks, role census), long with few cuts (Remake swap LoRA with context windows, seamless) or short with some cuts (ffmpeg cuts, colour matching). Transfer then picks frame windows (fast and accurate, but quality drops after two or three segments), context windows (a little slower, may need retries, no quality loss) or Remake context (the source video as a canvas, so motion, expressions and lip-sync match exactly, with the person and the background both replaced from a scene image, the character image's own background or a written description); its prompts describe only looks, clothing, scene and expressions, for any kind of motion."
+desc-cn: "面向用 MiniMax H3 Ref2VA 和 FeiHou Easy H3 节点给视频换人、或让人物图里的人在新场景里做参考视频动作的创作者。开工先问人物替换还是动作迁移：人物替换再选硬切转场长视频（TransNetV2 切点、逐镜头分块、角色普查）、无（少）切镜长视频（Remake + 上下文窗口整段替换，无缝不劣化）或硬切转场短视频（ffmpeg 切点、色调匹配）；动作迁移再选帧窗口（快、准，两三段后画质劣化）、上下文窗口（略慢、需抽卡，画质不劣化）或 Remake 上下文（原片画布，动作表情口型最准，人和背景一起换，背景用场景图、人物图自带背景或提示词），提示词只写外貌、服装、场景和表情，适用于任何动作。"
+author-en: "FeiHou"
+author-cn: "肥猴"
+source: local

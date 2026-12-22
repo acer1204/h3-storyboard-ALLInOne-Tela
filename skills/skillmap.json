@@ -1,0 +1,1336 @@
+{
+ "skills_version": "Tela Studio 2.5",
+ "sections": [
+  {
+   "id": "sw.tpl",
+   "file": "feihou-h3-motion-ultra/modes/short/references/prompt-templates.md",
+   "from": "## A. 人物替换",
+   "check": {
+    "lines": [
+     5,
+     36
+    ],
+    "tokens": 751,
+    "sha256": "c3d87c70f0183a90dd1de7d1a6a91a38e30415ff793cec505e895c2ca9c3c741"
+   }
+  },
+  {
+   "id": "sw.whole",
+   "file": "feihou-h3-motion-ultra/modes/short/references/prompt-templates.md",
+   "from": "## C. 整段通用提示词",
+   "check": {
+    "lines": [
+     67,
+     78
+    ],
+    "tokens": 340,
+    "sha256": "e64724b62496604f9c53d81dff08c8b797b87ae6f885d82a3c41aef13ff6021d"
+   }
+  },
+  {
+   "id": "sw.tone",
+   "file": "feihou-h3-motion-ultra/modes/short/references/tone-matching.md",
+   "from": "## 2. 写法",
+   "check": {
+    "lines": [
+     26,
+     33
+    ],
+    "tokens": 252,
+    "sha256": "a333fcfc775fcd295d4004a425d10d498c5b6f7a11087631ad3e8a26af6d2c37"
+   }
+  },
+  {
+   "id": "sw.tone.read",
+   "file": "feihou-h3-motion-ultra/modes/short/references/tone-matching.md",
+   "from": "| 读数 |",
+   "check": {
+    "lines": [
+     13,
+     22
+    ],
+    "tokens": 254,
+    "sha256": "b70997b732de058199bb6838d9d7e1e6c5671549568a1e338563c1bdfe32b262"
+   }
+  },
+  {
+   "id": "sw.tone.place",
+   "file": "feihou-h3-motion-ultra/modes/short/references/tone-matching.md",
+   "from": "## 3. 配套位置",
+   "check": {
+    "lines": [
+     34,
+     41
+    ],
+    "tokens": 169,
+    "sha256": "8ccdad97d067c8787c02cce78ad9f1c215186573f2eb03d837c1650bee4a5c03"
+   }
+  },
+  {
+   "id": "sw.tone.sun",
+   "file": "feihou-h3-motion-ultra/modes/short/references/tone-matching.md",
+   "from": "## 4. 强光",
+   "check": {
+    "lines": [
+     42,
+     49
+    ],
+    "tokens": 105,
+    "sha256": "f7cba28a77d01a81ddff164ffcec1ac6e091acfb1201b606c498642980968a21"
+   }
+  },
+  {
+   "id": "sw.les.who",
+   "file": "feihou-h3-motion-ultra/modes/short/references/field-lessons.md",
+   "from": "## 换人",
+   "check": {
+    "lines": [
+     3,
+     11
+    ],
+    "tokens": 306,
+    "sha256": "1f0bcc1d0eac5eae9c5af1d91bc3af187ac511e85783563d063cffdc407e8758"
+   }
+  },
+  {
+   "id": "sw.les.acc",
+   "file": "feihou-h3-motion-ultra/modes/short/references/field-lessons.md",
+   "from": "## 配饰和道具",
+   "check": {
+    "lines": [
+     12,
+     21
+    ],
+    "tokens": 302,
+    "sha256": "29b479dd70fcf1fcd06e9cfc14e7d5ba84fec39bdb9a6866f6f7fa27193755b4"
+   }
+  },
+  {
+   "id": "sw.les.act",
+   "file": "feihou-h3-motion-ultra/modes/short/references/field-lessons.md",
+   "from": "## 动作",
+   "check": {
+    "lines": [
+     22,
+     30
+    ],
+    "tokens": 295,
+    "sha256": "aa89186b53c4d37487b0b79c23b0434e3797e8e87399deed452618942b4f5178"
+   }
+  },
+  {
+   "id": "sw.les.img",
+   "file": "feihou-h3-motion-ultra/modes/short/references/field-lessons.md",
+   "from": "## 画质",
+   "check": {
+    "lines": [
+     31,
+     38
+    ],
+    "tokens": 158,
+    "sha256": "477c990474d54d013e0315031c150f1fb181f9a3cbfd5b8b569d71975990efae"
+   }
+  },
+  {
+   "id": "sw.must",
+   "file": "feihou-h3-motion-ultra/modes/short/GUIDE.md",
+   "from": "## 第 3 步：写提示词",
+   "check": {
+    "lines": [
+     65,
+     74
+    ],
+    "tokens": 322,
+    "sha256": "28419ee6998a537ea7b10db934b208d987fe3b15513da4b0702d3652c7059734"
+   }
+  },
+  {
+   "id": "lg.five",
+   "file": "feihou-h3-motion-ultra/modes/long/references/prompt-style.md",
+   "from": "## 五条原则",
+   "check": {
+    "lines": [
+     7,
+     20
+    ],
+    "tokens": 305,
+    "sha256": "a60de177ac40cffd95b569f3dfc1d593af8ada3c46c98e9cb16641d5fc1db624"
+   }
+  },
+  {
+   "id": "lg.three",
+   "file": "feihou-h3-motion-ultra/modes/long/references/prompt-style.md",
+   "from": "## 三句保底",
+   "check": {
+    "lines": [
+     21,
+     26
+    ],
+    "tokens": 182,
+    "sha256": "b13508ab3e076c10ed95602a68353fbbdac87c722d1321c93fc8c043d4e68e09"
+   }
+  },
+  {
+   "id": "lg.tpl.en",
+   "file": "feihou-h3-motion-ultra/modes/long/references/prompt-style.md",
+   "from": "## 模板（英文）",
+   "check": {
+    "lines": [
+     27,
+     53
+    ],
+    "tokens": 346,
+    "sha256": "f39e7f0cc53a3138385a8ba32d8eadb252b76348cb4622cd1d6ada83421499e2"
+   }
+  },
+  {
+   "id": "lg.tpl.zh",
+   "file": "feihou-h3-motion-ultra/modes/long/references/prompt-style.md",
+   "from": "## 模板（中文正文",
+   "check": {
+    "lines": [
+     54,
+     60
+    ],
+    "tokens": 117,
+    "sha256": "c89368a9ce6cd058850f75cbe3a2254d7f94e59c1ecbe9cf7226c1d6385ecfda"
+   }
+  },
+  {
+   "id": "lg.add",
+   "file": "feihou-h3-motion-ultra/modes/long/references/prompt-style.md",
+   "from": "## 按需加一句",
+   "check": {
+    "lines": [
+     61,
+     71
+    ],
+    "tokens": 223,
+    "sha256": "e9173a3a098d3ad76d9b927f0ae2f3eea518e76e67368c91378a914a3aec3c5f"
+   }
+  },
+  {
+   "id": "lg.perf",
+   "file": "feihou-h3-motion-ultra/modes/long/references/shot-prompts-md.md",
+   "from": "**A. 有表演者的镜头",
+   "to": "**B. 用户明确要求",
+   "check": {
+    "lines": [
+     116,
+     117
+    ],
+    "tokens": 111,
+    "sha256": "5873e36fa833e3682109ed7bbb07523694ec94801d8990c78597bac5f821f517"
+   }
+  },
+  {
+   "id": "lg.perf.ex",
+   "file": "feihou-h3-motion-ultra/modes/long/references/shot-prompts-md.md",
+   "from": "示例（远景换人",
+   "to": "## 人脸还原度",
+   "check": {
+    "lines": [
+     137,
+     140
+    ],
+    "tokens": 129,
+    "sha256": "a9a17a2803a8ac0404e074cd485bea0346be08d73de744fc9ff14f67a3dc581c"
+   }
+  },
+  {
+   "id": "lg.tested",
+   "file": "feihou-h3-motion-ultra/modes/long/references/shot-prompts-md.md",
+   "from": "### 1. 一条 `[Shot N]`",
+   "to": "### 7. 换不掉时的兜底",
+   "check": {
+    "lines": [
+     156,
+     197
+    ],
+    "tokens": 864,
+    "sha256": "da6dde5add5c1b86c1a4c379da51865e55120dd1db3027c04eb73238ecf72782"
+   }
+  },
+  {
+   "id": "lg.cuts",
+   "file": "feihou-h3-motion-ultra/modes/long/GUIDE.md",
+   "from": "1. **漏切**",
+   "to": "- **记录调整**",
+   "check": {
+    "lines": [
+     63,
+     67
+    ],
+    "tokens": 238,
+    "sha256": "aa66fbc37f642d00a44dbec20047fe139239f50f3ef037837007184ff263b02e"
+   }
+  },
+  {
+   "id": "lg.census",
+   "file": "feihou-h3-motion-ultra/modes/long/references/role-census.md",
+   "from": "### 表 1",
+   "to": "### 第二轮要用户确认",
+   "check": {
+    "lines": [
+     32,
+     65
+    ],
+    "tokens": 687,
+    "sha256": "f33d45f4ee38b21ab1d3b63643afeab5c1e90546c6fba57c0d8f1c3d786a7398"
+   }
+  },
+  {
+   "id": "six.tags",
+   "file": "feihou-h3-motion-ultra/modes/long/references/h3-six-section-rules.md",
+   "from": "## 2. 参考标签",
+   "check": {
+    "lines": [
+     20,
+     38
+    ],
+    "tokens": 540,
+    "sha256": "9d7ff80e809ad3a0ff86b6181e4d4b038c66141da9694a32d51e18d189143f02"
+   }
+  },
+  {
+   "id": "six.sum",
+   "file": "feihou-h3-motion-ultra/modes/long/references/h3-six-section-rules.md",
+   "from": "## 3. `summary`",
+   "check": {
+    "lines": [
+     39,
+     55
+    ],
+    "tokens": 336,
+    "sha256": "e3d9a4806bbe141f233eb92675da648d9e550e8dbb7b74a7aabcacff8b8141b6"
+   }
+  },
+  {
+   "id": "six.ret",
+   "file": "feihou-h3-motion-ultra/modes/long/references/h3-six-section-rules.md",
+   "from": "## 4. `retention_analysis`",
+   "check": {
+    "lines": [
+     56,
+     87
+    ],
+    "tokens": 410,
+    "sha256": "8dc7389d00229f34e8dab36ef721b3dcd0691db9f40f98f25092921a06448323"
+   }
+  },
+  {
+   "id": "six.det",
+   "file": "feihou-h3-motion-ultra/modes/long/references/h3-six-section-rules.md",
+   "from": "## 5. `detailed_description`",
+   "check": {
+    "lines": [
+     88,
+     105
+    ],
+    "tokens": 552,
+    "sha256": "c4dc37e14178c91b832b19eb94a47e1bd432c6ce786897311b21561636889ca7"
+   }
+  },
+  {
+   "id": "six.snd",
+   "file": "feihou-h3-motion-ultra/modes/long/references/h3-six-section-rules.md",
+   "from": "## 6. `overall_soundscape`",
+   "check": {
+    "lines": [
+     106,
+     112
+    ],
+    "tokens": 187,
+    "sha256": "d456b85745aff30e90bb47771b25cfb1c791bd48ee52f9a51b464cb4947b2147"
+   }
+  },
+  {
+   "id": "tr.write",
+   "file": "feihou-h3-motion-ultra/modes/transfer/GUIDE.md",
+   "from": "## 第 4 步：写提示词",
+   "check": {
+    "lines": [
+     40,
+     54
+    ],
+    "tokens": 611,
+    "sha256": "5b62c1c26350aca2174fcba77e159951d171cbb6965b3f747fa31025b0af7cde"
+   }
+  },
+  {
+   "id": "tr.tpl",
+   "file": "feihou-h3-motion-ultra/modes/transfer/GUIDE.md",
+   "from": "## 模板（中文正文",
+   "check": {
+    "lines": [
+     55,
+     89
+    ],
+    "tokens": 669,
+    "sha256": "cf619d85e58457b771eb40ff84f3c381c9dd8db784a2f79f0ea390e54edd51d7"
+   }
+  },
+  {
+   "id": "rm.tpl",
+   "file": "feihou-h3-motion-ultra/modes/context/references/prompt-template.md",
+   "from": "# Remake 六段式模板",
+   "check": {
+    "lines": [
+     1,
+     100
+    ],
+    "tokens": 2702,
+    "sha256": "6169732ed80d03790f7d590a5d09f67ac0513d60744da72b96929ebf2f33c48c"
+   }
+  },
+  {
+   "id": "rm.write",
+   "file": "feihou-h3-motion-ultra/modes/context/GUIDE.md",
+   "from": "## 第 3 步：写提示词",
+   "check": {
+    "lines": [
+     48,
+     61
+    ],
+    "tokens": 697,
+    "sha256": "453641f9d101cf875b25e1d929f68c40838d8b77c6c7903c71df73aaca5ac92c"
+   }
+  },
+  {
+   "id": "rm.face",
+   "file": "feihou-h3-motion-ultra/modes/context/references/face-likeness.md",
+   "from": "## 对策",
+   "check": {
+    "lines": [
+     11,
+     19
+    ],
+    "tokens": 446,
+    "sha256": "c5bd14848964cdcbea432bd00053ba67e6a731137db2ce0936aaeed43e8e23ee"
+   }
+  },
+  {
+   "id": "rm.les",
+   "file": "feihou-h3-motion-ultra/modes/context/references/field-lessons.md",
+   "from": "## 去字幕",
+   "to": "## 分段输出",
+   "check": {
+    "lines": [
+     3,
+     36
+    ],
+    "tokens": 651,
+    "sha256": "7e775fa38769d9ade86ad0c31c8badd3fca6370e8c3a180dff27d3990cb4c316"
+   }
+  },
+  {
+   "id": "rm.bg",
+   "file": "feihou-h3-motion-ultra/modes/transfer/remake.md",
+   "from": "## 第 4 步：写提示词",
+   "check": {
+    "lines": [
+     52,
+     80
+    ],
+    "tokens": 1059,
+    "sha256": "144cf923ea6d3b43a110a35ef161510db80408186abb76aedbaf5e5f4b7b9953"
+   }
+  },
+  {
+   "id": "dt.nums",
+   "file": "feihou-dance/references/transfer-rules.md",
+   "from": "## 素材和编号",
+   "check": {
+    "lines": [
+     5,
+     10
+    ],
+    "tokens": 143,
+    "sha256": "9158c44fc258ce801289d524112244cf4b9e453d678d76f784de280e540efcab"
+   }
+  },
+  {
+   "id": "dt.order",
+   "file": "feihou-dance/references/transfer-rules.md",
+   "from": "## 写法顺序",
+   "check": {
+    "lines": [
+     17,
+     23
+    ],
+    "tokens": 198,
+    "sha256": "e434dd0c4a4015affd736f3d68665bc4bd856699535171a6669b035cb0833b05"
+   }
+  },
+  {
+   "id": "dt.tpl",
+   "file": "feihou-dance/references/transfer-rules.md",
+   "from": "## 模板（中文正文",
+   "check": {
+    "lines": [
+     24,
+     60
+    ],
+    "tokens": 1078,
+    "sha256": "c3b7ce34983f2e3c92456f7f7794ac70dd67fa3060d1df525b14dcd435c5a614"
+   }
+  },
+  {
+   "id": "dt.check",
+   "file": "feihou-dance/references/transfer-rules.md",
+   "from": "## 自检",
+   "check": {
+    "lines": [
+     61,
+     73
+    ],
+    "tokens": 266,
+    "sha256": "e08224a8b56c97a6e9c3bb95368c59ef27bf812540d830e86d2f7408ef897c56"
+   }
+  },
+  {
+   "id": "ds.nums",
+   "file": "feihou-dance/references/swap-rules.md",
+   "from": "## 素材和编号",
+   "check": {
+    "lines": [
+     5,
+     10
+    ],
+    "tokens": 123,
+    "sha256": "5d7e718bc56536fbdff85829d480f0883a4ecfb226df832d6684dec22ea49ec3"
+   }
+  },
+  {
+   "id": "ds.write",
+   "file": "feihou-dance/references/swap-rules.md",
+   "from": "## 写法要点",
+   "check": {
+    "lines": [
+     18,
+     30
+    ],
+    "tokens": 459,
+    "sha256": "d0413c9eed35f582f66ea619c0d1f7e068fdd365e46d3f4df46e734682a4c0e8"
+   }
+  },
+  {
+   "id": "ds.tpl",
+   "file": "feihou-dance/references/swap-rules.md",
+   "from": "## 模板（中文正文",
+   "check": {
+    "lines": [
+     31,
+     66
+    ],
+    "tokens": 916,
+    "sha256": "7245023a16ae4740b34173f07a055ce40b4f4b65f517889bbd226c679ad76e80"
+   }
+  },
+  {
+   "id": "dn.who",
+   "file": "feihou-dance/references/dance-field-notes.md",
+   "from": "## 人物",
+   "check": {
+    "lines": [
+     5,
+     11
+    ],
+    "tokens": 180,
+    "sha256": "7668a6cd843a951b79f55a51a4732f9a2600e92f59dc34f19ed207b04760146b"
+   }
+  },
+  {
+   "id": "dn.bg",
+   "file": "feihou-dance/references/dance-field-notes.md",
+   "from": "## 背景",
+   "check": {
+    "lines": [
+     12,
+     18
+    ],
+    "tokens": 233,
+    "sha256": "d54b9f141e95bc910599c9c9122ead10d729b5b06ea2804b29f8025ac28c0deb"
+   }
+  },
+  {
+   "id": "dn.act",
+   "file": "feihou-dance/references/dance-field-notes.md",
+   "from": "## 动作",
+   "check": {
+    "lines": [
+     19,
+     23
+    ],
+    "tokens": 145,
+    "sha256": "376571b87aec09336e33e7f46a41130850014c6076301dc1827e7e9d5f12f35f"
+   }
+  },
+  {
+   "id": "dn.face",
+   "file": "feihou-dance/references/dance-field-notes.md",
+   "from": "## 表情",
+   "check": {
+    "lines": [
+     31,
+     35
+    ],
+    "tokens": 143,
+    "sha256": "d4219b27fc5aaf7f62760e774c24d8d0e4f3147b9543b063dbfecb098231145d"
+   }
+  },
+  {
+   "id": "dn.img",
+   "file": "feihou-dance/references/dance-field-notes.md",
+   "from": "## 画质和构图",
+   "check": {
+    "lines": [
+     36,
+     40
+    ],
+    "tokens": 173,
+    "sha256": "ca79ed0d9ef752a74471ca550a3317453f5144f0448561774d119a84e79284b9"
+   }
+  },
+  {
+   "id": "dn.light",
+   "file": "feihou-dance/references/dance-field-notes.md",
+   "from": "## 灯光",
+   "check": {
+    "lines": [
+     41,
+     47
+    ],
+    "tokens": 245,
+    "sha256": "539c88dc6a17d0bd6360f1253b2d09dd2d6d8c1b0abbeac6b13b4ff6b1f30b9e"
+   }
+  },
+  {
+   "id": "dn.cam",
+   "file": "feihou-dance/references/dance-field-notes.md",
+   "from": "## 镜头",
+   "check": {
+    "lines": [
+     48,
+     52
+    ],
+    "tokens": 224,
+    "sha256": "f507a96aa738b45a7db984d19e86a93707ef4e525b78a823ed08f59741fedf3c"
+   }
+  },
+  {
+   "id": "ref.bind",
+   "file": "feihou-auto-refmod-prompt/assets/小肥猴自动RefMod提示词_通用指令模板.md",
+   "from": "【素材与人物绑定】",
+   "check": {
+    "lines": [
+     18,
+     26
+    ],
+    "tokens": 471,
+    "sha256": "431512974ff81ca92c8aa815e1f1ebad0b00b58e9d43b08487690345c72ddc19"
+   }
+  },
+  {
+   "id": "ref.act",
+   "file": "feihou-auto-refmod-prompt/assets/小肥猴自动RefMod提示词_通用指令模板.md",
+   "from": "【完整、分段与循环动作】",
+   "check": {
+    "lines": [
+     27,
+     33
+    ],
+    "tokens": 316,
+    "sha256": "c2e586e3942c333fc51fa9af027b8f7d253cccb4ca202e589d9c9cbf1aca7d1c"
+   }
+  },
+  {
+   "id": "ref.film",
+   "file": "feihou-auto-refmod-prompt/assets/小肥猴自动RefMod提示词_通用指令模板.md",
+   "from": "【影视分镜、叙事与对白】",
+   "check": {
+    "lines": [
+     34,
+     42
+    ],
+    "tokens": 487,
+    "sha256": "bb81601ce2261f2bd037ba6aef12619f7d3733006c1a9f9a6903e0ba1e5bcffd"
+   }
+  },
+  {
+   "id": "ref.out",
+   "file": "feihou-auto-refmod-prompt/assets/小肥猴自动RefMod提示词_通用指令模板.md",
+   "from": "【固定输出格式】",
+   "check": {
+    "lines": [
+     43,
+     63
+    ],
+    "tokens": 456,
+    "sha256": "f95e5497a937de6bf2a6315b0393ad4b9f28aa218268c883dc9dbc2ac6a1c224"
+   }
+  },
+  {
+   "id": "dr.story",
+   "file": "feihou-auto-drama/SKILL.md",
+   "from": "### 1. 读故事、分析剧本",
+   "check": {
+    "lines": [
+     71,
+     74
+    ],
+    "tokens": 98,
+    "sha256": "9f71c4380ffe08447f5104b3902ade1f8fefb0108ef30b4d2c040f9c5418c820"
+   }
+  },
+  {
+   "id": "dr.lock",
+   "file": "feihou-auto-drama/SKILL.md",
+   "from": "原文与制作剧本分别保留",
+   "check": {
+    "lines": [
+     90,
+     90
+    ],
+    "tokens": 73,
+    "sha256": "760bb17eae7875895d30777797527e4c8119590cd32c29b34ff90a43ba43e054"
+   }
+  },
+  {
+   "id": "dr.org",
+   "file": "feihou-auto-drama/SKILL.md",
+   "from": "采用故事驱动的镜头组织",
+   "to": "**时长字段的分工",
+   "check": {
+    "lines": [
+     128,
+     131
+    ],
+    "tokens": 138,
+    "sha256": "77f4b3733e12ddbf39cd677f43d1533e5076f9087e2c2a2e7b7ffeb01985df1c"
+   }
+  },
+  {
+   "id": "dr.label",
+   "file": "feihou-auto-drama/SKILL.md",
+   "from": "**H3 的字段名（标签）一律用英文原文",
+   "check": {
+    "lines": [
+     134,
+     134
+    ],
+    "tokens": 354,
+    "sha256": "b4152c0207c5629f55b34e3a76a8b561f11934d1045974b4afa0b1639e66aafb"
+   }
+  },
+  {
+   "id": "dr.sx",
+   "file": "feihou-auto-drama/SKILL.md",
+   "from": "**`detailed_description` 里每条台词前必须有",
+   "check": {
+    "lines": [
+     136,
+     136
+    ],
+    "tokens": 273,
+    "sha256": "e3ad66b1707d20c0888cbfcfef96afbe7cf3d1fc5d061dbd85cdf3a6eddd4d3e"
+   }
+  },
+  {
+   "id": "dr.voice",
+   "file": "feihou-auto-drama/SKILL.md",
+   "from": "**音色只写正向描述",
+   "to": "**交付前门禁**",
+   "check": {
+    "lines": [
+     138,
+     158
+    ],
+    "tokens": 555,
+    "sha256": "618c4def6e5bd76a49843ff9c227f8409bed6baa28af5ea358f16bdc0465482a"
+   }
+  },
+  {
+   "id": "dr.nometa",
+   "file": "feihou-auto-drama/SKILL.md",
+   "from": "🚫 **不要为了",
+   "to": "**批量删句后的固定动作**",
+   "check": {
+    "lines": [
+     161,
+     171
+    ],
+    "tokens": 505,
+    "sha256": "0657e66b11f1a2fc138cffc9212c9c33d1ebb58169e33507b216bd1be5d8dd02"
+   }
+  },
+  {
+   "id": "dr.owner",
+   "file": "feihou-auto-drama/SKILL.md",
+   "from": "**🎯 台词必须归属到该子镜头的主体构图人物",
+   "to": "- `speech` 字段同样遵守",
+   "check": {
+    "lines": [
+     176,
+     179
+    ],
+    "tokens": 346,
+    "sha256": "cb627ea6801d87b6cf6151590545667e55bb28d8e9bd1f220f733039c9cccc79"
+   }
+  },
+  {
+   "id": "dr.act",
+   "file": "feihou-auto-drama/SKILL.md",
+   "from": "动作场景先确定剧情目标",
+   "check": {
+    "lines": [
+     187,
+     187
+    ],
+    "tokens": 144,
+    "sha256": "0ec8db0a7e3b895b3552bb7db8d16f477e9a622fbe800a35c1d3c4da59a8b83d"
+   }
+  },
+  {
+   "id": "dr.join",
+   "file": "feihou-auto-drama/SKILL.md",
+   "from": "为各分镜规划 `transition`",
+   "check": {
+    "lines": [
+     189,
+     189
+    ],
+    "tokens": 134,
+    "sha256": "b4c4bf4b75d293ef31e5ef4b79ffa08a52e617b0d3f37c5f2b55b4c2ab6df9ba"
+   }
+  },
+  {
+   "id": "dr.comp",
+   "file": "feihou-auto-drama/references/rule-composition.md",
+   "from": "2. 优先保留用户明确要求",
+   "to": "5. 再写剧本",
+   "check": {
+    "lines": [
+     8,
+     10
+    ],
+    "tokens": 154,
+    "sha256": "168a03324a52ef551dc9969e1818c5c7488c4c156d3c548e76761599237a0194"
+   }
+  },
+  {
+   "id": "dr.compmap",
+   "file": "feihou-auto-drama/references/rule-composition.md",
+   "from": "| 选择 |",
+   "check": {
+    "lines": [
+     14,
+     19
+    ],
+    "tokens": 135,
+    "sha256": "8f074fd2948179d079af74721b1f2494933e23d307f4f361d512819bed362b50"
+   }
+  },
+  {
+   "id": "dr.clash",
+   "file": "feihou-auto-drama/references/rule-composition.md",
+   "from": "## 组合冲突处理",
+   "check": {
+    "lines": [
+     21,
+     30
+    ],
+    "tokens": 274,
+    "sha256": "dba05118fe0df0b6c552d4128614fbdbb6eb3a89ece830c74d4614f481f57ff6"
+   }
+  },
+  {
+   "id": "dr.shotchk",
+   "file": "feihou-auto-drama/references/rule-composition.md",
+   "from": "## 内部逐镜检查",
+   "check": {
+    "lines": [
+     41,
+     44
+    ],
+    "tokens": 86,
+    "sha256": "432ae0513effe5370ee1aab4852f7422749ec847e10e947922e1d2468a6cafb7"
+   }
+  },
+  {
+   "id": "dr.ad.syntax",
+   "file": "feihou-auto-drama/references/action-direction.md",
+   "from": "## 动作句法",
+   "check": {
+    "lines": [
+     13,
+     21
+    ],
+    "tokens": 203,
+    "sha256": "aad9183adeaebad4856165bd3cffbb5ba59e236f8b454f8845576ac47cf17a32"
+   }
+  },
+  {
+   "id": "dr.ad.space",
+   "file": "feihou-auto-drama/references/action-direction.md",
+   "from": "## 先设计空间",
+   "check": {
+    "lines": [
+     22,
+     29
+    ],
+    "tokens": 252,
+    "sha256": "c9bfcd91e1bc3120787dee3f9845db6f352f71e0cde4ce02f03cd8921e0d57ed"
+   }
+  },
+  {
+   "id": "dr.ad.pace",
+   "file": "feihou-auto-drama/references/action-direction.md",
+   "from": "## 节奏与动作密度",
+   "check": {
+    "lines": [
+     30,
+     35
+    ],
+    "tokens": 166,
+    "sha256": "7257053f9a99bf97a0b328b603b71ec239ec00b9438b574af08b060207efcea7"
+   }
+  },
+  {
+   "id": "dr.ad.comp",
+   "file": "feihou-auto-drama/references/action-direction.md",
+   "from": "## 夸张构图与高速摄影",
+   "check": {
+    "lines": [
+     36,
+     47
+    ],
+    "tokens": 323,
+    "sha256": "f9ca899a2ead56f432e9afcd6c6c8111bf35f0f5e8c08cad23cb2220e6e347b5"
+   }
+  },
+  {
+   "id": "dr.ad.fx",
+   "file": "feihou-auto-drama/references/action-direction.md",
+   "from": "## 特效与声音也有因果",
+   "check": {
+    "lines": [
+     48,
+     53
+    ],
+    "tokens": 164,
+    "sha256": "2f229712c6dbcf551b70d54ef93fa6fbe011d3530cbb191f37bca0362f749438"
+   }
+  },
+  {
+   "id": "dh.digest",
+   "file": "feihou-digital-human-h3-seedance/SKILL.md",
+   "from": "### 官方规则速查",
+   "check": {
+    "lines": [
+     217,
+     277
+    ],
+    "tokens": 1639,
+    "sha256": "f3187c827cd70340a9f77ddae67a774b597bcb58cc21bae8417bf338019df38f"
+   }
+  },
+  {
+   "id": "dh.audio",
+   "file": "feihou-digital-human-h3-seedance/SKILL.md",
+   "from": "- `<Audio N>` 是独立的音频参考标签",
+   "to": "- 项目数据模型用",
+   "check": {
+    "lines": [
+     286,
+     290
+    ],
+    "tokens": 232,
+    "sha256": "b5080c422e02dce3c8b1f88f44e28b1be7b0e5c93b8476cb84b0514501547bff"
+   }
+  },
+  {
+   "id": "dh.fixed",
+   "file": "feihou-digital-human-h3-seedance/SKILL.md",
+   "from": "新闻播报（含油管",
+   "to": "- 节奏由讲话设定",
+   "check": {
+    "lines": [
+     307,
+     310
+    ],
+    "tokens": 297,
+    "sha256": "9fad0e395ed0b7779781192a3e4205c4aa45295df02f76428f9b9ab331a2367d"
+   }
+  },
+  {
+   "id": "dh.pace",
+   "file": "feihou-digital-human-h3-seedance/SKILL.md",
+   "from": "- 节奏由讲话设定",
+   "to": "- **交付前完成全片转场连续性审计",
+   "check": {
+    "lines": [
+     311,
+     321
+    ],
+    "tokens": 974,
+    "sha256": "27ebfe11fa1116aa70ee4cbfd96fdf4b78329fd0c91b307cfc83bac5eadeb114"
+   }
+  },
+  {
+   "id": "dh.seam",
+   "file": "feihou-digital-human-h3-seedance/SKILL.md",
+   "from": "- **交付前完成全片转场连续性审计",
+   "to": "- 英文可复制 Ref2VA",
+   "check": {
+    "lines": [
+     322,
+     325
+    ],
+    "tokens": 231,
+    "sha256": "88964cfabfe4753328e29b28a205b279b2b18f4007f79d54f3d167bd956ec4d3"
+   }
+  },
+  {
+   "id": "dh.light",
+   "file": "feihou-digital-human-h3-seedance/SKILL.md",
+   "from": "- **每个 H3 单元写具体可执行的电影感布光方案",
+   "to": "## MiniMax H3 Prompts",
+   "check": {
+    "lines": [
+     331,
+     334
+    ],
+    "tokens": 347,
+    "sha256": "8f82b3a7078078260ba37f642b7eff7904a052ddd041b70ca5cb7e269aef49bc"
+   }
+  },
+  {
+   "id": "dh.cam",
+   "file": "feihou-digital-human-h3-seedance/SKILL.md",
+   "from": "- 运镜是讲者动作的编排结果",
+   "to": "- **每个 H3 单元写具体",
+   "check": {
+    "lines": [
+     327,
+     330
+    ],
+    "tokens": 280,
+    "sha256": "31c9dcd7adca50388690e742f43655e0ee8eb6a799e2606ed8fb0679f0e7591c"
+   }
+  },
+  {
+   "id": "dh.body",
+   "file": "feihou-digital-human-h3-seedance/SKILL.md",
+   "from": "写提示词之前，为每个参考定义的讲者",
+   "to": "动笔前审计锁定脚本",
+   "check": {
+    "lines": [
+     339,
+     349
+    ],
+    "tokens": 356,
+    "sha256": "6da2766d0ad6b7f9ee4c89789d4587ef24d70b722d5de777ed99d0f559c88272"
+   }
+  },
+  {
+   "id": "dh.speech",
+   "file": "feihou-digital-human-h3-seedance/references/digital-human-speech-grouping.md",
+   "from": "## 核心规则",
+   "check": {
+    "lines": [
+     9,
+     18
+    ],
+    "tokens": 613,
+    "sha256": "606f8d50f0a4654e564374419519356e5f50ab511a4205a1e0b1bdca0b6ebcc8"
+   }
+  },
+  {
+   "id": "dh.speech.ex",
+   "file": "feihou-digital-human-h3-seedance/references/digital-human-speech-grouping.md",
+   "from": "## 示例（不是完整",
+   "check": {
+    "lines": [
+     19,
+     34
+    ],
+    "tokens": 140,
+    "sha256": "40c6a2ae3fd0e7c0bdb9683396c61f1f0c194961c4e7bb01159a0d1288885ff8"
+   }
+  },
+  {
+   "id": "dh.face",
+   "file": "feihou-digital-human-h3-seedance/references/facial-expression-rules.md",
+   "from": "## 目标与因果",
+   "to": "## Seedance 分支",
+   "check": {
+    "lines": [
+     5,
+     31
+    ],
+    "tokens": 571,
+    "sha256": "d6657c074800ee302c8f5bb866e1df36fb41f606fffd7f5e9ff01ec969d5a375"
+   }
+  },
+  {
+   "id": "dh.sc.gen",
+   "file": "feihou-digital-human-h3-seedance/references/scenario-rules.md",
+   "from": "## 通用原则",
+   "check": {
+    "lines": [
+     9,
+     21
+    ],
+    "tokens": 565,
+    "sha256": "7c62355c13049ac3e44feff627d10a71917fd5b8163495278cf50ca51a4e19d6"
+   }
+  },
+  {
+   "id": "dh.sc.pace",
+   "file": "feihou-digital-human-h3-seedance/references/scenario-rules.md",
+   "from": "## 语速档位",
+   "to": "---",
+   "check": {
+    "lines": [
+     22,
+     31
+    ],
+    "tokens": 463,
+    "sha256": "7453fcc6035e14ca2e0ea8e58ce247dc324cd38d78c8b3d3c7890c5c5ce9631d"
+   }
+  },
+  {
+   "id": "dh.flow",
+   "file": "feihou-digital-human-h3-seedance/references/digital-human-workflow.md",
+   "from": "## What is specific to a digital presenter",
+   "check": {
+    "lines": [
+     13,
+     22
+    ],
+    "tokens": 655,
+    "sha256": "ceec0703d7f98216b08fa3481c82da5abf9eee029f6a48378e69bdf533331413"
+   }
+  },
+  {
+   "id": "dh.av.audio",
+   "file": "feihou-digital-human-h3-seedance/references/avatar-tutorial.md",
+   "from": "## 必选：音频怎么用",
+   "check": {
+    "lines": [
+     15,
+     30
+    ],
+    "tokens": 801,
+    "sha256": "5b72de824b6f4aa49e7c920f03abdc4b2c0b2dbfc1fb1c17c9dacdc7857188ff"
+   }
+  },
+  {
+   "id": "dh.av.pic",
+   "file": "feihou-digital-human-h3-seedance/references/avatar-tutorial.md",
+   "from": "## 画面写法",
+   "check": {
+    "lines": [
+     31,
+     42
+    ],
+    "tokens": 588,
+    "sha256": "d3273847914d4f6c1f0f9d6ef0a880725761838e01a88520ca359e904f41a976"
+   }
+  },
+  {
+   "id": "dh.draft",
+   "file": "feihou-digital-human-h3-seedance/SKILL.md",
+   "from": "### 文档缺失时",
+   "check": {
+    "lines": [
+     98,
+     107
+    ],
+    "tokens": 211,
+    "sha256": "f07e6587330bf0b941ed24ee06d00a39fa345c5d8278e0687e2e3a9c61d2e8ae"
+   }
+  },
+  {
+   "id": "mv.audio",
+   "file": "feihou-mv-storyboard-prompts-plus/SKILL.md",
+   "from": "- `<Audio N>` is a standalone",
+   "to": "- When a project data model",
+   "check": {
+    "lines": [
+     52,
+     56
+    ],
+    "tokens": 296,
+    "sha256": "b428777ed7499e406b8277642f047bb62e9e010f64a329af5eefb8f54a0cc83e"
+   }
+  },
+  {
+   "id": "mv.before",
+   "file": "feihou-mv-storyboard-prompts-plus/SKILL.md",
+   "from": "1. Complete the Audio-Lyric",
+   "to": "### Project-Folder",
+   "check": {
+    "lines": [
+     81,
+     86
+    ],
+    "tokens": 332,
+    "sha256": "54e3f022e67787f354c98992c06b06ef8376b7f4a9fe1da200963917c9ab5346"
+   }
+  },
+  {
+   "id": "mv.pace",
+   "file": "feihou-mv-storyboard-prompts-plus/SKILL.md",
+   "from": "- Place every locked sung lyric",
+   "to": "- Each generated H3 unit has one legible",
+   "check": {
+    "lines": [
+     97,
+     106
+    ],
+    "tokens": 724,
+    "sha256": "f9bdb0977013ef58be91a597c58bf308fc55cf42968b1c3ec5511dbfc21f40a9"
+   }
+  },
+  {
+   "id": "mv.seam",
+   "file": "feihou-mv-storyboard-prompts-plus/SKILL.md",
+   "from": "- Each generated H3 unit has one legible",
+   "to": "  - Record the audit result",
+   "check": {
+    "lines": [
+     107,
+     111
+    ],
+    "tokens": 336,
+    "sha256": "f11a01bc1d209503d9c3128a8f492f9aa193a91d6cb4ccaf85eadf36340c1ce9"
+   }
+  },
+  {
+   "id": "mv.cam",
+   "file": "feihou-mv-storyboard-prompts-plus/SKILL.md",
+   "from": "- For narrative or combat units",
+   "to": "- Add only 3–5 brief",
+   "check": {
+    "lines": [
+     114,
+     117
+    ],
+    "tokens": 318,
+    "sha256": "3d13756edf1bf747b867cbdec948c9e32f19ca72b8de36ffbd9ac33c10bfa7d4"
+   }
+  },
+  {
+   "id": "mv.dance",
+   "file": "feihou-mv-storyboard-prompts-plus/SKILL.md",
+   "from": "- For every visible dance shot",
+   "to": "- **Write a concrete cinematography",
+   "check": {
+    "lines": [
+     119,
+     120
+    ],
+    "tokens": 149,
+    "sha256": "d231b3a10ae0d28c4f4be881d72ad56a5876f4d43c615d50c108fafbed434330"
+   }
+  },
+  {
+   "id": "mv.light",
+   "file": "feihou-mv-storyboard-prompts-plus/SKILL.md",
+   "from": "- **Write a concrete cinematography",
+   "to": "## MiniMax H3 Prompts",
+   "check": {
+    "lines": [
+     121,
+     124
+    ],
+    "tokens": 368,
+    "sha256": "ef9204770fe2467f8132c66b822c8767db068b4c766e81a83a5d239187936209"
+   }
+  },
+  {
+   "id": "mv.body",
+   "file": "feihou-mv-storyboard-prompts-plus/SKILL.md",
+   "from": "Create a short canonical label",
+   "to": "Choose the H3 mode",
+   "check": {
+    "lines": [
+     129,
+     143
+    ],
+    "tokens": 561,
+    "sha256": "15d9987ea9b07da6e198e2c6f6a1dd217adae2d1336e3f6a2a61b44c54c46db7"
+   }
+  },
+  {
+   "id": "mv.wf",
+   "file": "feihou-mv-storyboard-prompts-plus/references/production-workflow.md",
+   "from": "## 0. 明确输入",
+   "check": {
+    "lines": [
+     5,
+     10
+    ],
+    "tokens": 140,
+    "sha256": "ec84dc5822ff787e7cc56f3425ae62ef23eeb14596fbfaf193498b14d9ac0706"
+   }
+  },
+  {
+   "id": "mv.wf3",
+   "file": "feihou-mv-storyboard-prompts-plus/references/production-workflow.md",
+   "from": "## 3. 全曲分镜",
+   "check": {
+    "lines": [
+     26,
+     38
+    ],
+    "tokens": 457,
+    "sha256": "43a742e113e1cd17f121e42060938c7d83c82a38f173fa988449545fee22f8d8"
+   }
+  },
+  {
+   "id": "dh.case",
+   "file": "feihou-digital-human-h3-seedance/references/scenario-rules.md",
+   "from": "### {nn} ",
+   "values": "use case 01-20"
+  },
+  {
+   "id": "dr.visual",
+   "file": "feihou-auto-drama/references/visual-forms.md",
+   "from": "<a id=\"{id}\">",
+   "values": "live_action anime_2d animation_3d motion_comic stylized hybrid custom"
+  },
+  {
+   "id": "dr.narr",
+   "file": "feihou-auto-drama/references/narrative-modes.md",
+   "from": "<a id=\"{id}\">",
+   "values": "dialogue voiceover action visual mixed custom"
+  },
+  {
+   "id": "dr.genre",
+   "file": "feihou-auto-drama/references/genres.md",
+   "from": "<a id=\"{id}\">",
+   "values": "urban historical fantasy suspense scifi comedy children custom"
+  },
+  {
+   "id": "dr.release",
+   "file": "feihou-auto-drama/references/release-forms.md",
+   "from": "<a id=\"{id}\">",
+   "values": "single series custom"
+  },
+  {
+   "id": "dr.style",
+   "file": "feihou-auto-drama/references/action-styles.md",
+   "from": "<a id=\"{id}\">",
+   "values": "wuxia xianxia xuanhuan crime scifi-tech superhero other"
+  },
+  {
+   "id": "dr.example",
+   "file": "feihou-auto-drama/references/action-examples.md",
+   "from": "## {id}｜",
+   "values": "W1 W2 W3 W4 X1 X2 C1 C2 C3 C4 S1 S2 S3 O1"
+  }
+ ]
+}

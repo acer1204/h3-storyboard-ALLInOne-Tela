@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="feihou-pack-page" content="shotlist"><meta name="feihou-pack-schema" content="1"><meta name="viewport" content="width=device-width,initial-scale=1"><title>分镜列表</title>
+<!-- Layout adapted from the FeiHou digital-human storyboard templates. -->
+<style>
+      :root {
+        --bg: #060914;
+        --panel: #10172a;
+        --line: #30456d;
+        --ink: #eff6ff;
+        --muted: #aebbd3;
+        --cyan: #5ce5f5;
+        --gold: #ffd36a;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html {
+        scroll-behavior: smooth;
+      }
+      body {
+        margin: 0;
+        color: var(--ink);
+        font:
+          14px/1.65 Inter,
+          "Microsoft YaHei",
+          sans-serif;
+        background: linear-gradient(
+          180deg,
+          #11172d 0,
+          #0a1020 33vh,
+          #060914 190vh
+        );
+      }
+      header {
+        padding: 40px max(32px, calc((100vw - 1160px) / 2));
+        background: linear-gradient(90deg, #14213d, #272046 54%, #33224c);
+        border-bottom: 1px solid #43517d;
+      }
+      .eyebrow {
+        color: var(--cyan);
+        font-weight: 800;
+        letter-spacing: 0.04em;
+        font-size: 17px;
+      }
+      h1 {
+        margin: 4px 0 8px;
+        font-size: clamp(31px, 4vw, 52px);
+        line-height: 1.12;
+      }
+      .sub {
+        color: var(--muted);
+        font-size: 16px;
+      }
+      .metrics {
+        display: flex;
+        gap: 9px;
+        flex-wrap: wrap;
+        margin-top: 18px;
+      }
+      .metric,
+      .ref {
+        display: inline-flex;
+        align-items: center;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        padding: 5px 10px;
+        background: #0a1020;
+      }
+      .metric b {
+        color: var(--gold);
+      }
+      main {
+        max-width: 1160px;
+        margin: 0 auto;
+        padding: 28px 24px 80px;
+      }
+      .panel,
+      .shot {
+        background: rgba(16, 23, 42, 0.92);
+        border: 1px solid var(--line);
+        border-radius: 14px;
+      }
+      .panel {
+        padding: 17px;
+        margin-bottom: 16px;
+      }
+      .toolbar {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        margin: 17px 0;
+      }
+      .filters {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .filter {
+        border: 1px solid #3a4b70;
+        border-radius: 999px;
+        background: #0a1020;
+        color: var(--ink);
+        padding: 6px 12px;
+        cursor: pointer;
+      }
+      .filter.active {
+        color: var(--cyan);
+        border-color: var(--cyan);
+      }
+      input {
+        width: min(360px, 100%);
+        border: 1px solid #3a4b70;
+        border-radius: 9px;
+        background: #09101f;
+        color: var(--ink);
+        padding: 9px 12px;
+      }
+      .shot {
+        margin: 13px 0;
+        overflow: hidden;
+      }
+      .head {
+        padding: 14px 16px;
+        border-bottom: 1px solid #2d3b5d;
+      }
+      .top {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        align-items: flex-start;
+      }
+      .head h2 {
+        margin: 0;
+        font-size: 18px;
+      }
+      .line {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        flex-wrap: wrap;
+        margin-top: 7px;
+      }
+      .time-pill {
+        cursor: pointer;
+        color: #d8efff;
+        border: 1px solid #52719d;
+        border-radius: 6px;
+        padding: 2px 7px;
+        font-weight: 800;
+      }
+      .duration {
+        color: var(--gold);
+        border: 1px solid #806526;
+        border-radius: 6px;
+        padding: 2px 7px;
+        font-weight: 800;
+      }
+      .meta {
+        color: var(--muted);
+      }
+      .speech {
+        margin-top: 8px;
+        padding: 6px 9px;
+        border-left: 3px solid var(--gold);
+        background: #211d17;
+        color: #ffe4a0;
+        font-weight: 700;
+      }
+      .speech.none {
+        border-color: #48516a;
+        background: #101726;
+        color: var(--muted);
+      }
+      .refs {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+      }
+      .ref {
+        color: var(--cyan);
+        border-color: #35758c;
+        padding: 3px 8px;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: 150px 1fr;
+        gap: 8px 16px;
+        padding: 17px;
+      }
+      .media-files {
+        display: flex;
+        gap: 7px;
+        flex-wrap: wrap;
+        align-items: center;
+        margin: 13px 17px 0;
+        padding: 8px 10px;
+        border: 1px solid #36537e;
+        border-radius: 8px;
+        background: #0a1222;
+      }
+      .media-label {
+        color: #aebbd3;
+        font-weight: 800;
+      }
+      .media-file {
+        color: #d8efff;
+        border: 1px solid #52719d;
+        border-radius: 6px;
+        padding: 1px 7px;
+        font-family: ui-monospace, Consolas, monospace;
+      }
+      .media-empty {
+        color: var(--muted);
+      }
+      .label {
+        color: #f5dc7a;
+        font-weight: 800;
+      }
+      .value {
+        white-space: pre-wrap;
+      }
+      .empty {
+        padding: 34px;
+        color: var(--muted);
+        text-align: center;
+      }
+      .back {
+        position: fixed;
+        right: 24px;
+        bottom: 24px;
+        width: 46px;
+        height: 46px;
+        border: 1px solid #5874a0;
+        border-radius: 14px;
+        background: #172946;
+        color: #fff;
+        font-size: 23px;
+        cursor: pointer;
+      }
+      .toast {
+        position: fixed;
+        top: 30px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 20;
+        padding: 10px 22px;
+        border: 1px solid var(--cyan);
+        border-radius: 10px;
+        background: #112947;
+        color: #fff;
+        font-size: 16px;
+        font-weight: 800;
+        opacity: 0;
+        pointer-events: none;
+        transition: 0.18s;
+      }
+      .toast.show {
+        opacity: 1;
+      }
+      @media (max-width: 760px) {
+        header {
+          padding: 28px 20px;
+        }
+        main {
+          padding: 20px 14px;
+        }
+        .toolbar {
+          align-items: stretch;
+          flex-direction: column;
+        }
+        .top {
+          flex-direction: column;
+        }
+        .refs {
+          justify-content: flex-start;
+        }
+        .grid {
+          grid-template-columns: 1fr;
+          gap: 3px 0;
+        }
+        .label {
+          margin-top: 8px;
+        }
+      }
+    </style>
+<style>/*COMIC_STYLE*/</style></head><body data-page="list">
+<script id="dh-project-data" type="application/json">{}</script>
+<header><div class="eyebrow" id="eyebrow"></div><h1></h1><div class="sub" id="sub"></div><nav id="nav"></nav><div class="metrics" id="metrics"></div></header>
+<main><section id="intro"></section><div class="toolbar"><div class="filters" id="filters"></div><input id="search" aria-label="搜索内容" placeholder="搜索编号、角色、场景、台词…"></div><section id="cards"></section></main>
+<button class="back" aria-label="返回顶部">↑</button><div class="toast" id="toast" role="status"></div>
+<script>/*COMIC_RUNTIME*/</script></body></html>

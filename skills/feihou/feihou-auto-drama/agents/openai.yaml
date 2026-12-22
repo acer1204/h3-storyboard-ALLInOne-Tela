@@ -1,0 +1,4 @@
+interface:
+  display_name: "肥猴全自动化影视技能"
+  short_description: "从故事到资产、分镜、故事板及视听素材，支持真人与动漫，交付三页HTML"
+  default_prompt: "使用 $feihou-auto-drama 把一段故事做成 AI 影视：先确认画面形式、叙事方式与题材，再产出角色场景资产、分镜、故事板和视听素材，最后交付三张独立 HTML 生产页。"
