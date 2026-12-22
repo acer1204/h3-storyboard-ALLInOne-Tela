@@ -119,17 +119,21 @@ def create_app(overrides: dict[str, Any] | None = None, *, config_path: Path | N
     cfg = Config.load(config_path or REPO / "config.json", overrides or {})
     log = Log()
     store = Store(Path(data_dir) if data_dir else cfg.data_dir, log)
-    app = App(cfg, store, Bus(), log)
-    app.tuning.update(tuning or {})
-    for name, mod in SERVICES:
-        if not _exists(mod):
-            app.missing.append(mod)
-            continue
-        setattr(app, name, importlib.import_module(mod).create(app))
-    app.router = Router(app)
-    for mod in APIS:
-        if not _exists(mod):
-            app.missing.append(mod)
-            continue
-        importlib.import_module(mod).register(app.router, app)
+    try:
+        app = App(cfg, store, Bus(), log)
+        app.tuning.update(tuning or {})
+        for name, mod in SERVICES:
+            if not _exists(mod):
+                app.missing.append(mod)
+                continue
+            setattr(app, name, importlib.import_module(mod).create(app))
+        app.router = Router(app)
+        for mod in APIS:
+            if not _exists(mod):
+                app.missing.append(mod)
+                continue
+            importlib.import_module(mod).register(app.router, app)
+    except BaseException:
+        store.close()                               # else data/lock stays held in this process
+        raise
     return app

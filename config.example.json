@@ -1,0 +1,23 @@
+{
+  "comfy_url": "http://127.0.0.1:9997",
+  "llm_url": "",
+  "llm_api_key": "",
+  "llm_model": "",
+  "llm_ctx": 0,
+  "llm_shares_gpu": "auto",
+  "media_root": "",
+  "input_root": "",
+  "skills_dir": "",
+  "pack_roots": [],
+  "ffmpeg": "",
+  "bind": "127.0.0.1",
+  "port": 9995,
+  "allowed_hosts": [],
+  "local_actions": "auto",
+  "data_dir": "data",
+  "max_frames": 243,
+  "mem_warn_gb": 20,
+  "gpu_free_mb": 4000,
+  "max_upload_mb": 4096,
+  "min_free_gb": 10
+}

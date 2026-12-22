@@ -250,12 +250,13 @@ Job = {
  "reused_from":"","cancel":false,
  "item":"","prompt":null|{"job":"","profile":"","skill":"","version":""},
  "in_queue":true,"fav":false,"rating":"|up|down","tags":[],"note":"",
- "app_version":"","plugin_version":"","loaded_model":false
+ "app_version":"","plugin_version":"","loaded_model":false,
+ "seed_next":int|null,"plan":{"whole":false,"total":0,"picks":[],"blocks":[],"hold":0.0,"md_key":""}
 }
 Result = {"uid":"","block":null,"blocks":null,"range":"","mode":"replace","seed":1,"frames":124,"seconds":5.17,"elapsed":214,
  "size":"1312×736","preset":"加速 LoRA","time":ms,"edited":false,
  "video":FileRef,"source":FileRef|null,"white":FileRef|null,"compare":FileRef|null,"film":FileRef|null,
- "saved":true,"bytes":123,"head":"sha256 of the first MiB","gone":false,"record":{…raw plugin record…}}
+ "saved":true,"bytes":123,"head":"sha256 of the first MiB","gone":false,"record":{…raw plugin record…},"prompt_id":"uuid4 of its run"}
 JobRow = {id,rev,ws,kind,title,state,wait,created,started,ended,seed,seconds,frames,size,"blocks":int,"picks":[2,4],"done_blocks":[2],
           "md_key":"",next,final,thumb:FileRef|null,"error":{code,title,block}|null,film_state,"cancel":bool,"resumed":0,fav,rating,in_queue,item,
           progress:Progress|null}
@@ -263,7 +264,8 @@ Progress = {"block":null,"state":"prepare|detect|depth|assets|render|save|loadin
             "sub":0.4|null,"overall":0.31,"step":1,"steps":3,"since":ms,"eta_s":120|null,
             "preview":{"tick":0,"state":"none|wait|live|unsupported","kind":"|linear|clear","step":0,"steps":0},"white":FileRef|null}
 ```
-- `seed_next` for `inc`/`dec` is returned by the submit route; the page writes it into the draft.
+- `seed_next` for `inc`/`dec` is returned by the submit route; the page writes it into the draft. For `fixed` and `random` it is null and the draft stays as it is.
+- `plan` = the blocks and picks as they were at submit; the runner reads only this, never the draft again.
 - `block` may be the string `"1–4"` in whole mode. `next` = block to resume, null = nothing left.
 - JobRow: `picks` = the picked block or shot numbers (all of them when the draft says null), `blocks` = how many, 0 and `[]` for `single`. `done_blocks` = picked numbers with a result; in whole mode all of them at once. `md_key` = `md.key(form.md.text)` (7.7), `""` without md; the same key is in MdPlan. The block list shows states only from the newest `md` job with the same `md_key`.
 - `cancel:true` in an active state = 正在取消; the page locks the button.
@@ -414,9 +416,9 @@ Pack = {"id":"","name":"","created":ms,"kind":"zip|folder","source":"<absolute p
 | 405 / 411 / 413 / 415 | `method` / `length_required` / `too_large` / `media_type`, `unreadable` |
 | 409 | `conflict` (`details.current` = current document), `needs_confirm` (`details.issues`), `busy`, `exists`, `wrong_state` |
 | 416 / 421 / 429 | `range` / `bad_host` / `too_many` |
-| 422 | `preflight_failed` (`details.issues`), `md_invalid`, `skills_missing`, `profile_locked` |
+| 422 | `preflight_failed` (`details.issues`), `md_invalid`, `pack_invalid`, `skills_missing`, `profile_locked` |
 | 507 | `disk_full` (`details {need,free}` in bytes) |
-| 502 / 503 / 504 | `comfy_error`, `llm_error` / `comfy_offline`, `llm_unset`, `ffmpeg_missing`, `stopping`, `connections` / `comfy_timeout`, `llm_timeout` |
+| 502 / 503 / 504 | `comfy_error`, `llm_error`, `engine_error` / `comfy_offline`, `llm_unset`, `ffmpeg_missing`, `stopping`, `connections` / `comfy_timeout`, `llm_timeout`, `ffmpeg_timeout`, `engine_timeout` |
 
 ### 5.3 Routes
 
@@ -447,9 +449,9 @@ Pack = {"id":"","name":"","created":ms,"kind":"zip|folder","source":"<absolute p
 | POST `/api/items` | A | `{drafts:[Draft]}` at most 50 | 201 `{items:[Item]}` |
 | PUT `/api/items/{id}` | A | `{base_rev,draft,title}` | `Item`; 409 |
 | POST `/api/items/delete` | A | `{ids}` or `{ws,states:[…]}` | `{ids}`; not while writing |
-| POST `/api/items/write` | A | `{ids,auto:false,confirm:[]}` | `{jobs:[{item,prompt_job}],failed:[{item,error,issues:[]}]}` |
-| POST `/api/items/send` | A | `{ids,confirm:[]}` | `{sent:[{item,job}],failed:[{item,error,issues:[]}]}` in the given order |
-| POST `/api/items/stop` | A | `{ws}` | cancels their waiting and running prompt jobs |
+| POST `/api/items/write` | A | `{ids,auto:false,confirm:[]}` | `{jobs:[{item,prompt_job}],failed:[{item,code,error,issues:[]}]}` |
+| POST `/api/items/send` | A | `{ids,confirm:[]}` | `{sent:[{item,job}],failed:[{item,code,error,issues:[]}]}` in the given order |
+| POST `/api/items/stop` | A | `{ws}` | `{ids}`; cancels their waiting and running prompt jobs |
 | GET `/api/items/export?ws=&fmt=json\|txt` | A | | download |
 
 **ComfyUI, catalog, engine, checks (B2)**
@@ -468,7 +470,7 @@ Pack = {"id":"","name":"","created":ms,"kind":"zip|folder","source":"<absolute p
 | POST `/api/engine/stop` | L | `{confirm:true}` | `{ok}` |
 | PATCH `/api/engine/settings` | A | `{set:{key:value}}`; `path cache_dir port extra_args` need L | `{settings}` as returned by the plugin |
 | POST `/api/engine/download` | L | `{build:"auto",confirm:true}` or `{cancel:true}` | `{job}`; 409 when an engine is ready |
-| GET `/api/history/{id}/workflow` | A | | ComfyUI workflow JSON download |
+| GET `/api/history/{id}/workflow` | A | | ComfyUI workflow JSON download. Its `id` is never the job id: 8.3 takes every prompt with the id of a job for a run of that job |
 | POST `/api/workflow/import` | A | `{workflow:{…}}` UI or API format | `{ws,draft,warnings:[]}` |
 
 **Queue and history (B3)**
@@ -502,17 +504,17 @@ Pack = {"id":"","name":"","created":ms,"kind":"zip|folder","source":"<absolute p
 | POST `/api/assets?name=` | A | raw bytes, `Content-Length` needed | 201 Asset, 200 if known |
 | POST `/api/assets/from` | A | `{file:FileRef,name}` | Asset |
 | POST `/api/assets/frame` | A | `{file:FileRef,t:1.5\|"last"}` | Asset (png) |
-| GET `/api/assets?kind=&q=&before=&limit=` | A | | `{assets:[Asset + uses:int],more}` |
+| GET `/api/assets?kind=&q=&before=&limit=` | A | | `{assets:[Asset + uses:int],more}`, last used first; `before` = `used` of the last row |
 | GET `/api/assets/{id}/uses` | A | | `{jobs:[JobRow],items:int,drafts:["replace"]}` |
 | POST `/api/assets/delete` | A | `{ids,with_history:false}` | `{trash}`; 409 `busy` when an active job uses it |
 | GET, HEAD `/api/files/{src}/{path*}?dl=1&name=` | A | Range | bytes; `asset`, `store` and `cache` immutable cache, `output` `no-cache`. A Range without an end (`bytes=N-`) is answered with at most 8 MiB (206, true `Content-Range` total), so a video element does not hold one of the six connections; not with `dl=1`, a resumed download needs the rest |
 | GET `/api/info/{src}/{path*}` | A | | Info; 404 `file_gone` |
-| GET `/api/thumbs/{src}/{path*}?w=320` | A | w 160, 320, 640 | jpg; failure = 1x1 png with `no-store` |
+| GET `/api/thumbs/{src}/{path*}?w=320` | A | w 160, 320, 640 | jpg; a file that is gone or cannot be read = 1x1 png with `no-store`; a type or path that 5.1 refuses = 404 or 400 |
 | POST `/api/video/strip` | A | `{file,width}` | `{file:FileRef,count,duration,w,h,fps}` |
 | POST `/api/video/scrub` | A | `{file}` | `{file:FileRef,count,cols,cell_w,cell_h,step,duration}` |
 | POST `/api/video/cuts` | A | `{file}` | 200 `{cuts:[{t,kind:"cut\|suspect",score}],duration}` if cached, else 202 `{task}` |
 | GET `/api/media?fresh=1` | A | | `{files:[{path,name,kind,size,mtime,group:"\|film_blocks\|compare",job:""}],total,truncated}` max 5000 |
-| POST `/api/media/delete` | A | `{paths}` | `{trash}` |
+| POST `/api/media/delete` | A | `{paths}` | `{trash,failed:[{path,code,message}]}`; nothing deleted = the error of the first file |
 | POST `/api/media/join` | A | `{files:[FileRef],name,sound:"keep\|none"}` 2-200 | 202 `{task}` |
 | GET `/api/tasks` | A | | `{tasks:[Task]}` the running ones and the last 50 |
 | GET `/api/tasks/{id}` | A | | Task |
@@ -561,7 +563,7 @@ Pack = {"id":"","name":"","created":ms,"kind":"zip|folder","source":"<absolute p
 | GET `/api/packs/{id}` | A | | Pack |
 | GET `/api/packs/{id}/media?file=&w=320` | A | | a file of the pack, or its thumb with `w`; `file` must be equal to a `shots[].media[].file` of this pack, types of 4.3 only; read from the ZIP member or through `inside()` below the pack folder; immutable cache. Else 404 |
 | GET `/api/packs/{id}/page` | A | | sandboxed HTML, section 8.7 |
-| POST `/api/packs/{id}/shots` | A | `{shots,aspect_ratio}` from the iframe, max 1000 | Pack |
+| POST `/api/packs/{id}/shots` | A | `{shots,aspect_ratio}` from the iframe, max 1000 | Pack; 409 `wrong_state` when the shots are known already |
 | POST `/api/packs/{id}/prepare` | A | `{lang,transitions}` | Pack; a check before submit, the job prepares again (8.3) |
 | DELETE `/api/packs/{id}` | A | | `{}` removes only our record and ZIP |
 
@@ -710,7 +712,7 @@ def body(built: Built, *, job_id: str, prompt_id: str, client_id: str) -> dict
 app.comfy.online: bool; app.comfy.client_id: str
 app.comfy.status: dict                                       # last Status of section 6; the monitor composes it (gpu from app.gate, active from app.jobs / app.prompts)
 app.comfy.get(path, timeout=…) -> dict; app.comfy.post(path, body, timeout=…, headers=None) -> dict      # ApiError comfy_*
-app.comfy.submit(body) -> None                               # SubmitError(definite: bool, message, node_errors)
+app.comfy.submit(body) -> None                               # SubmitError(definite: bool, message, node_errors, code)
 app.comfy.queue() -> list[QueueItem]                         # QueueItem(prompt_id, workflow_id, running: bool)
 app.comfy.history(prompt_id) -> dict | None
 app.comfy.find(workflow_id: str) -> list[str]                # all prompt ids of this workflow id: queue, running, history; by execution_start_time, not started last
@@ -739,6 +741,7 @@ app.jobs.active() -> int                                     # queued or running
 app.jobs.get(job_id) -> dict; app.jobs.row(job_id) -> dict
 app.jobs.uses(asset_id) -> list[str]; app.jobs.active_uses(asset_id) -> bool
 app.jobs.last_profile() -> dict | None; app.jobs.same_hash(hash: str) -> str           # id of the newest done job with this hash, "" = none
+app.jobs.history.delete(ids: list[str], files: bool) -> list[str]   # trash ids
 app.jobs.path_owner(rel: str) -> str                         # job id for an output path, "" = unknown
 # explain.py (pure)
 def explain(raw: str) -> dict                                # {code,title,advice,raw}
@@ -880,6 +883,7 @@ Second run in `preparing` (nobody is there to answer): only `block` codes count,
 - `window_parts` (F098): actions `back`, `split_shots`, `llm_parts`, `keep`.
 - `same_graph`: actions `new_seed`, `show`, `keep`. Only with a fixed seed and without md.
 - `prompt_failed`: the prompt equals `stamp.prompt_sha` and `app.prompts.check` reports errors. `app.prompts` may be None; then skip it and `prompt_stale`.
+- `tag_not_sent`: when the source sound is used (`effective.audio` = `forced`) and no audio card is sent, `<Audio 1>` means the sound track of video 1 and is allowed.
 - `hash` and `same_as` are filled only for a fixed seed: `run` calls `graph.build` with the seed of the draft. `submit` stores the hash of the graph really sent.
 - A pack has no `hash` and no `same_graph`.
 - When ComfyUI is offline the other checks still run with the cached catalog.
@@ -962,7 +966,8 @@ ComfyUI is on this PC, so a ZIP is stored in `data/packs/` and `inspect {source:
 - `skills/skillmap.json` gets `profiles` (section lists per call, full and lean), `patches` (3.3; each marked `lang:true` when it only turns English into Chinese), `choices` (ids and names) as data. For `ai.lang:"en"` the `lang` patches are not applied, OUTPUT asks for English and S14 is reversed.
 - Retries: `ai.retries` 0-2, default 2. The 繁中對照 of a Chinese prompt is a character conversion in the page, no LLM call; only for `ai.lang:"en"` with `prefs.translate` the unit gets `zh_hant` from an LLM call; else it is `""`.
 - numpy and Pillow are not used. `video.cuts` decodes 64x36 rgb24 frames through a pipe and applies the two rules of 8.2 step 2 in plain Python, plus the flash filter; `video.sheet` tiles raw rgb24 and draws digits from a built-in bitmap font, then encodes with ffmpeg.
-- LLM errors shown to the user never contain the address. Context size: `llm_ctx`, else `meta.n_ctx` of `/v1/models`, else 32768. Do not depend on `/props`. A call ends with `llm_timeout` after `llm_idle_s` without a token or `llm_total_s` in all.
+- LLM errors shown to the user never contain the address. Context size: `llm_ctx`, else `meta.n_ctx` of `/v1/models`, else 32768. Do not depend on `/props`. A call ends with `llm_timeout` after `llm_idle_s` without a token (five times as long before the first one) or `llm_total_s` in all.
+- Repairs without a new LLM call: a missing `(Sx)` after a speaker, and sound fields whose text follows from the settings (`N/A`). With generated sound or a timbre reference a missing or empty `overall_soundscape` is S1, the model must write it.
 - `hans.py`: character table plus phrase exceptions (乾坤, 瞭望, 著作, 覆…). Create `t2s.txt` with the Windows function `LCMapStringEx` in a scratch script and correct the known errors (麼→么, 乾→干, 著→着 …); the running server only reads the file.
 - Pipelines: `single` and `read_card` in B5, `story_film` and `replace_film` in B6 on the `Ctx` interface. Character Swap LoRA is only proposed (`lora_hint`, film `warnings`).
 - **Profile `swap.remake` is in v1.00** (sections of call "Remake", without `rm.bg`). Auto-pick chooses it in `replace` when the effective preset is `remake`. It always writes English (`ai.lang` is ignored, S14 = no Chinese, negative wording required, S5 also allows `reference` for pictures). The writer may emit time-tagged expression lines `[mm:ss.xx-mm:ss.xx]`; `windows_text.split_timed(text, windows) -> list[str]` turns them into one part per window by the rule of `skills-motion.md` 4.1 and removes the tags, then S10 is checked. Longer than one window: window 192/39, `window.on:true`, one part per window; for one window the tags are only removed. In `multi` with a Remake model the plan route answers `mode_hint` 改用人物替換模式 and the profile is locked, because `transfer.remake` is later.
