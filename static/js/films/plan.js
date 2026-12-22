@@ -105,6 +105,17 @@ function put(text, { edits, picks, name, stamp } = {}) {
   }, "films");
 }
 
+/** An editor hands in a function that writes what waits for its timer; it resolves to false when that failed. */
+const waiting = new Set();
+export function onSettle(fn) { waiting.add(fn); return () => waiting.delete(fn); }
+/** Everything typed so far is in the md. False: something could not be written (the user was told). */
+export async function settle() {
+  let ok = true;
+  for (const fn of [...waiting]) if ((await fn()) === false) ok = false;
+  await queue;
+  return ok;
+}
+
 export function setEdit(n, text) {
   const edits = { ...(draft.get(WS).form.md.edits || {}) };
   const block = state.plan && state.plan.doc.blocks.find((b) => b.n === n);
@@ -180,6 +191,7 @@ export async function leave() {
 
 /** Download the md; changed prompts are written into the file. */
 export async function exportMd() {
+  if (!(await settle())) return;
   const d = draft.get(WS);
   let text = d.form.md.text;
   try {

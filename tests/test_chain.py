@@ -221,6 +221,35 @@ class SourceSound(FilmCase):
         for at, second in ((1.3, 1), (2.3, 2), (3.3, 3), (4.3, 4), (5.3, 6), (6.3, 7)):
             self.assertAlmostEqual(media.tone_at(path, at), media.step_hz(second), delta=25, msg=f"at {at} s")
 
+    def painted(self, **more) -> dict:
+        return {"mode": "replace", "audio": "forced", "prompt": "换掉衣服", "inpaint": {"on": True, "mask": "image:2"}, **more}
+
+    def test_inpaint_keeps_the_sound_of_the_canvas(self) -> None:
+        cards = {"image:1": self.picture(), "image:2": self.picture(2), "video:1": self.video(120, audio="steps", trim=[1.0, 4.0])}
+        for save in (True, False):
+            draft = self.draft("replace", cards=cards, form=self.painted(output={"save": save}))
+            draft["seed"]["value"] = 7 + save
+            job = self.wait_job(self.submit(draft)["id"], "done")
+            self.assertEqual(self.fake.form()["audio"], "none")
+            result = job["results"][0]
+            path = self.app.media.resolve(result["video"])
+            made = media.probe(path)
+            self.assertEqual(made["frames"], result["frames"], "the picture is copied as it is")
+            self.assertAlmostEqual(made["seconds"], result["frames"] / 24, delta=0.06)
+            for at, second in ((0.3, 1), (1.3, 2), (2.3, 3)):
+                self.assertAlmostEqual(media.tone_at(path, at), media.step_hz(second), delta=25, msg=f"at {at} s")
+            self.assertEqual(result["bytes"], path.stat().st_size)
+            self.assertFalse(list(path.parent.glob("*.part.mp4")))
+
+    def test_inpainted_film_keeps_the_sound_in_every_block(self) -> None:
+        cards = {"image:1": self.picture(), "image:2": self.picture(2), "video:1": self.video(240, audio="steps")}
+        both = [{"range": r, "keys": ["@pictures 1 2"]} for r in ("0-2", "4-6")]
+        draft = self.film(*both, header="@aspect 16:9", cards=cards, form=self.painted(), film={"join": "own", "sound": "keep"})
+        job = self.film_done(self.wait_job(self.submit(draft)["id"], "done")["id"])
+        self.assertEqual(job["film"]["state"], "done", job["film"])
+        for result, second in zip(job["results"], (1, 5)):
+            self.assertAlmostEqual(media.tone_at(self.app.media.resolve(result["video"]), 1.3), media.step_hz(second), delta=25)
+
     def test_behind_the_end_is_silence_of_the_right_length(self) -> None:
         cards = {"image:1": self.picture(), "video:1": self.video(72, audio="steps")}
         draft = self.film("0-2", "2-4", cards=cards, form={"mode": "replace", "audio": "forced"},
@@ -347,6 +376,19 @@ class Packs(FilmCase):
         self.wait_job(job_id, "error")
         self.wait_job(self.submit(self.pack(pack, seed={"mode": "fixed", "value": 7}))["id"], "done")
         self.assertTrue(self.resume(job_id)["warnings"], "the tail of shot 1 is somebody else's now")
+        self.wait_job(job_id, "done")
+        retried = [r for r in self.fake.runs if r["workflow"] == job_id][-2]
+        self.assertEqual((retried["block"], retried["shot"]["transition"]), (2, "硬切"))
+
+    def test_resume_after_a_deleted_job_ran_the_same_pack(self) -> None:
+        pack = self.upload()
+        self.fake.script({"do": "error", "block": 2})
+        job_id = self.submit(self.pack(pack))["id"]
+        self.wait_job(job_id, "error")
+        other = self.submit(self.pack(pack, seed={"mode": "fixed", "value": 7}))["id"]
+        self.film_done(self.wait_job(other, "done")["id"])
+        self.assertEqual(self.http.post("/api/history/delete", {"ids": [other]}).status, 200)
+        self.assertTrue(self.resume(job_id)["warnings"], "the tail of shot 1 is still somebody else's")
         self.wait_job(job_id, "done")
         retried = [r for r in self.fake.runs if r["workflow"] == job_id][-2]
         self.assertEqual((retried["block"], retried["shot"]["transition"]), (2, "硬切"))

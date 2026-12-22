@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import os
+import struct
 import subprocess
+import threading
 import time
 from pathlib import Path
 from unittest import mock
@@ -71,6 +73,34 @@ class Assets(FileCase):
         self.assertAlmostEqual(info["duration"], 73 / 24, delta=0.06)
         info = self.upload(media.wav(), "a.wav")["info"]
         self.assertEqual((info["kind"], info["w"], info["ratio"], info["has_audio"]), ("audio", 0, "", True))
+
+    def test_turned_photo(self) -> None:
+        """A phone notes the turn in EXIF; Info must give the size the picture is shown and sent with."""
+        path = self.tmp / "p.jpg"
+        subprocess.run([media.FFMPEG, "-v", "error", "-f", "lavfi", "-i", "testsrc=s=160x90", "-frames:v", "1", str(path)],
+                       check=True, stdin=subprocess.DEVNULL, timeout=60, **media.NO_WINDOW)
+        data = path.read_bytes()
+        exif = b"Exif\0\0II*\0\x08\0\0\0" + struct.pack("<HHHIIi", 1, 0x112, 3, 1, 6, 0)
+        turned = self.upload(data[:2] + b"\xff\xe1" + struct.pack(">H", len(exif) + 2) + exif + data[2:], "turned.jpg")
+        thumb = media.write(self.tmp / "t.jpg", self.http.get(self.url(turned["file"], "thumbs") + "?w=160").data)
+        shown = module("video").probe(self.app, thumb)
+        self.assertEqual(turned["info"]["w"] > turned["info"]["h"], shown["w"] > shown["h"], (turned["info"], shown))
+
+    def test_turned_clip_is_stored_upright(self) -> None:
+        """The plugin ignores the turn of a phone clip, so the stored file must not need it."""
+        path = media.write(self.tmp / "p.mp4", media.clip(49, 96, 54))
+        out = self.tmp / "turned.mov"
+        subprocess.run([media.FFMPEG, "-v", "error", "-display_rotation", "90", "-i", str(path), "-c", "copy", str(out)],
+                       check=True, stdin=subprocess.DEVNULL, timeout=60, **media.NO_WINDOW)
+        data = out.read_bytes()
+        asset = self.upload(data, "手機.mov")
+        info = asset["info"]
+        self.assertEqual((info["w"], info["h"], info["frames"], info["fps"], info["has_audio"]), (54, 96, 49, 24.0, True))
+        self.assertTrue(asset["file"]["path"].endswith(".mp4"))
+        stored = media.probe(self.app.assets.path(asset["id"]))
+        self.assertEqual((stored["w"], stored["h"]), (54, 96), "the coded picture itself")
+        self.assertEqual(self.upload(data, "again.mov", 200)["id"], asset["id"])
+        self.assertEqual(list((self.tmp / "data" / "tmp").iterdir()), [])
 
     def test_refused_types(self) -> None:
         for data, name, code in ((b"x", "a.exe", "media_type"), (SVG, "a.svg", "media_type"),
@@ -211,6 +241,18 @@ class Files(FileCase):
         self.http.post("/api/trash/restore", {"ids": self.trash_ids()})
         self.assertEqual((self.out / "a.mp4").read_bytes(), b"someone else's new file")
 
+    def test_restore_when_the_same_file_is_there_again(self) -> None:
+        self.put("a.mp4", media.clip(24, 96, 54))
+        self.http.post("/api/media/delete", {"paths": ["a.mp4"]})
+        entry = self.trash_ids()[0]
+        kept = next((self.tmp / "data" / "trash" / entry).glob("0001*"))
+        self.put("a.mp4", kept.read_bytes())
+        os.chmod(kept, 0o444)                                    # Windows refuses a plain delete of a read-only file
+        reply = self.http.post("/api/trash/restore", {"ids": [entry]})
+        self.assertEqual((reply.status, reply.json), (200, {"restored": [entry], "failed": []}))
+        self.assertNotIn(entry, self.trash_ids())
+        self.assertTrue((self.out / "a.mp4").is_file())
+
     def test_empty_trash(self) -> None:
         self.put("a.mp4", media.clip(24, 96, 54))
         self.http.post("/api/media/delete", {"paths": ["a.mp4"]})
@@ -290,6 +332,29 @@ class Video(FileCase):
         self.assertEqual(set(info), INFO_KEYS)
         self.assertEqual(media.probe(out)["frames"], 144)
 
+    def test_copied_film_keeps_sound_and_picture_together(self) -> None:
+        clip, out = self.tmp / "c.mp4", self.tmp / "out.mp4"
+        clip.write_bytes(media.clip(141, 64, 36))
+        clips = [{"path": clip, "seconds": None, "audio": None, "audio_range": None}] * 20
+        join = module("join")
+        with mock.patch.object(join, "_pictures", side_effect=AssertionError("equal clips are copied")):
+            info = join.join(self.app, clips, out)
+        self.assertEqual(info["frames"], 141 * 20)
+        self.assertAlmostEqual(info["duration"], 141 * 20 / 24, delta=0.03)
+        raw = subprocess.run([media.FFMPEG, "-v", "error", "-i", str(out), "-map", "0:a:0", "-f", "s16le", "-ac", "1", "-ar", "8000",
+                              "-"], check=True, capture_output=True, stdin=subprocess.DEVNULL, timeout=60, **media.NO_WINDOW).stdout
+        self.assertAlmostEqual(len(raw) / 16000, 141 * 20 / 24, delta=0.05, msg="played sound against pictures")
+
+    def test_two_joins_of_one_name_make_two_films(self) -> None:
+        refs = [self.put("a.mp4", media.clip(24, 96, 54)), self.put("b.mp4", media.clip(48, 96, 54))]
+        with mock.patch.object(module("join").time, "strftime", return_value="20260101_000000"):
+            replies = [self.http.post("/api/media/join", {"files": [ref, ref], "name": "x", "sound": "keep"}) for ref in refs]
+            results = [self.task(reply)["result"] for reply in replies]
+        self.assertEqual(len({r["file"]["path"] for r in results}), 2, results)
+        for result, frames in zip(results, (48, 96)):
+            self.assertEqual(media.probe(self.out / result["file"]["path"])["frames"], frames)
+        self.assertEqual(list((self.out / "H3StoryboardTela").glob("*.part")), [])
+
     def test_cancelled_join_leaves_nothing(self) -> None:
         clip = self.tmp / "c.mp4"
         clip.write_bytes(media.clip(240, 640, 360))
@@ -312,6 +377,15 @@ class Video(FileCase):
         points = video.still_points(self.app, path, 0.0, 4.0, 2)
         self.assertEqual(len(points), 1)
         self.assertTrue(0 < points[0] < 4)
+
+    def test_library_event_does_not_wait_for_long_tasks(self) -> None:
+        go, told = threading.Event(), threading.Event()
+        self.addCleanup(go.set)
+        self.app.bus.subscribe("media", lambda data: told.set())
+        for key in "ab":
+            self.app.tasks.run("cuts", key, lambda ctx: (go.wait(20), {})[1], key=key)
+        self.app.bus.publish("result", {}, "x")
+        self.assertTrue(told.wait(5), "both workers are busy")
 
     def test_tasks_can_be_cancelled(self) -> None:
         cancelled = []
@@ -425,6 +499,14 @@ class BusyFiles(AppCase):
         self.assertEqual(len(self.http.get(f"/api/assets/{asset_id}/uses").json["jobs"]), 1)
         self.assertEqual(self.http.get("/api/media?fresh=1").json["files"][0]["job"], job_id)
 
+    def test_no_cleanup_while_the_queue_is_unknown(self) -> None:
+        block = media.write(Path(self.app.cfg.media_root) / "EasyH3_TelaStudio" / "films" / "k" / "block_001.mp4", b"x")
+        error = module("errors").ApiError(504, "comfy_timeout", "x")
+        with mock.patch.object(self.app.comfy, "queue", side_effect=error):
+            reply = self.http.post("/api/cleanup", {"id": "films", "confirm": True})
+        self.assertEqual((reply.status, reply.code), (409, "busy"), reply)
+        self.assertTrue(block.is_file())
+
     def test_refmod_input_checks(self) -> None:
         """The run itself needs tela.exe; its refusals do not."""
         card = self.picture()
@@ -433,6 +515,8 @@ class BusyFiles(AppCase):
                      {"file": card["file"], "name": "ok", "size": "7mp"}):
             reply = self.http.post("/api/refmod", {"label": "", "size": "1.0mp", **body})
             self.assertIn(reply.status, (400, 404, 415, 422), (body, reply))
+        reply = self.http.post("/api/refmod", {"file": card["file"], "name": "ok\n", "label": "", "size": "1.0mp"})
+        self.assertEqual((reply.status, reply.code), (400, "bad_field"), reply)
         self.assertFalse((self.tmp / "data" / "refmod_models").exists())
 
 

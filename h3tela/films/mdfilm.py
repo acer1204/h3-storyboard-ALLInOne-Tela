@@ -344,11 +344,13 @@ class Pictures:
         return "，".join(word for word in words if word)
 
     def role(self, n: int) -> str:
+        from ..prompts.hans import to_hans
+
         role = self.cards[n]["role"]
         kind = ROLES.get(role, "")
         name = text_of(self.cards[n]["desc"], 200)
         looks = self._looks.get(n, "")
-        return (kind or "图片") + (f"「{name}」" if name else "") + (f"：{looks}" if looks else "")
+        return to_hans((kind or "图片") + (f"「{name}」" if name else "") + (f"：{looks}" if looks else ""))
 
     def mates(self, wanted: Iterable[int]) -> list[int]:
         """The cards and all others that show the same persons, in the order of their numbers."""

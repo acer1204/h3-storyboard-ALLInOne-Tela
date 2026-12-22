@@ -1,6 +1,8 @@
 """Status, catalog, engine, LoRA list, workflow import (B2)."""
 from __future__ import annotations
 
+import json
+
 from .base import AppCase, needs_ffmpeg, wait
 from .parallel import load_tests
 
@@ -73,6 +75,41 @@ class EngineApi(AppCase):
         self.assertEqual(self.http.post("/api/engine/stop", {"confirm": True}).status, 200)
         reply = self.http.post("/api/engine/download", {"build": "auto", "confirm": True})
         self.assertEqual(reply.status, 409, "an engine is ready")
+
+    def test_a_setting_with_odd_digits_is_refused(self) -> None:
+        for key, value in (("gpu_limit", "²"), ("gpu_limit", "٣٠"), ("gpu", "٣"), ("vram_budget", "٣gb")):
+            self.assertEqual(self.http.patch("/api/engine/settings", {"set": {key: value}}).code, "bad_field", (key, value))
+        self.assertEqual(self.http.patch("/api/engine/settings", {"set": {"gpu_limit": "90%"}}).status, 200)
+
+    def read(self, form: dict, stack: dict | None = None) -> dict:
+        models = {"checkpoint": self.fake.checkpoints[0], **({"lora_stack": ["6", 0]} if stack else {})}
+        graph = {"5": {"class_type": "FeiHouEasyH3TelaModels", "inputs": models},
+                 "6": {"class_type": "FeiHouEasyH3LoraStack", "inputs": stack or {}},
+                 "2": {"class_type": "FeiHouEasyH3TelaStudio",
+                       "inputs": {"studio": json.dumps(form), "seed": 1, "h3_bundle": ["5", 0]}}}
+        reply = self.http.post("/api/workflow/import", {"workflow": graph})
+        self.assertEqual(reply.status, 200, reply)
+        return reply.json
+
+    def test_import_reads_missing_keys_like_the_plugin(self) -> None:
+        text = "===== FEIHOU_SHOT 01 =====\n@range 0-3\n走路\n"
+        draft = self.read({"face": {"mode": "off"}, "md": {"text": text}})
+        form = draft["draft"]["form"]
+        self.assertEqual((draft["ws"], form["mode"], form["audio"], form["auto_fill"], form["md"]["render"]),
+                         ("md", "replace", "forced", True, "whole"))
+        self.assertEqual(self.read({"mode": "t2v"})["draft"]["form"]["ratio"], "auto")
+        self.assertEqual(self.read({"mode": "multi"})["draft"]["form"]["face"]["mode"], "white")
+        for mode in ("weird", "md", "story", None):
+            self.assertEqual(self.read({"mode": mode})["ws"], "replace", mode)
+
+    def test_import_keeps_the_lora_row_that_is_on(self) -> None:
+        name = self.fake.loras[0]
+        row = {"lora": name, "strength": 0.7, "on": True}
+        found = self.read({"mode": "multi"}, {"lora_1": {**row, "strength": 1, "on": False}, "lora_2": row})
+        self.assertEqual([(r["on"], r["strength"]) for r in found["draft"]["loras"]], [(True, 0.7)])
+        found = self.read({"mode": "multi"}, {"lora_1": row, "lora_2": {**row, "strength": 0.2}})
+        self.assertEqual([(r["on"], r["strength"]) for r in found["draft"]["loras"]], [(True, 0.7)])
+        self.assertTrue(any(name in w for w in found["warnings"]))
 
     def test_import_rubbish(self) -> None:
         for bad in ({}, {"workflow": None}, {"workflow": {"nodes": 5}}, {"workflow": {"1": {"class_type": "KSampler"}}},

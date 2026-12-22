@@ -52,6 +52,21 @@ export function downloadLink(ref, name = '', { only = false, cls = 'btn ghost mi
   return el;
 }
 
+/** 1 to 5, with the word of the choice beside it; the same button again takes the rating back. */
+export function rateBar(value, onPick) {
+  const word = h('span', { class: 'hint rc-rword' });
+  const el = h('div', { class: 'rc-rate', role: 'group', 'aria-label': t('records.rate') });
+  const keys = [1, 2, 3, 4, 5].map((n) => h('button', { type: 'button', class: 'fchip', title: t(`records.rate_${n}`), 'aria-label': t('records.rate_item', { n, word: t(`records.rate_${n}`) }),
+    onclick: () => { const next = value() === n ? 0 : n; mark(next); onPick(next); } }, String(n)));
+  const mark = (now) => {
+    keys.forEach((b, i) => { b.classList.toggle('on', i + 1 === now); b.setAttribute('aria-pressed', String(i + 1 === now)); });
+    txt(word, now ? t(`records.rate_${now}`) : t('records.unrated'));
+  };
+  el.append(...keys, word);
+  mark(value());
+  return el;
+}
+
 /** A row of filter pills; `value` is the active id. Returns {el, set(items, value)}. */
 export function chips(onPick, label = '') {
   const el = h('div', { class: 'rc-chips', role: 'group' });

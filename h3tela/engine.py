@@ -38,16 +38,16 @@ def check_setting(key: str, value: Any) -> Any:
     if any(ord(c) < 32 for c in text) or len(text) > 2000:
         raise _bad(key, "設定值太長或含有控制字元")
     if key == "gpu":
-        if text and not re.fullmatch(r"\d{1,2}", text):
+        if text and not re.fullmatch(r"[0-9]{1,2}", text):
             raise _bad(key, "顯示卡要填編號，留空是第一張")
     elif key == "gpu_limit":
         text = text.lower().rstrip("%") or "off"
         text = "off" if text == "100" else text
-        if text != "off" and not (text.isdigit() and 10 <= int(text) <= 99):
+        if text != "off" and not re.fullmatch(r"[1-9][0-9]", text):
             raise _bad(key, "使用率上限要是 10 到 99，或關閉")
     elif key == "vram_budget":
         text = text.lower().replace(" ", "") or "auto"
-        if not re.fullmatch(r"auto|unlimited|\d+(\.\d+)?(gb|g|mb|m)?", text):
+        if not re.fullmatch(r"auto|unlimited|[0-9]+(\.[0-9]+)?(gb|g|mb|m)?", text):
             raise _bad(key, "顯存預算要是 auto、unlimited 或像 9.5gb 的數字")
         if text[-1].isdigit():
             text += "gb"

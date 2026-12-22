@@ -1,7 +1,8 @@
 """Joining clips into one film.
 
-Equal clips are copied without loss. Otherwise all pictures go through one encoder at 24 fps, frame by frame, and the
-sound is built separately with exactly 2000 samples per frame, so that it cannot drift however many clips there are.
+The pictures of equal clips are copied without loss, otherwise all go through one encoder at 24 fps, frame by frame. The
+sound is always built separately with exactly 2000 samples per frame, so that it cannot drift however many clips there are:
+copied AAC would bring the encoder's lead-in and padding of every clip along, about 30 ms each.
 """
 from __future__ import annotations
 
@@ -40,28 +41,26 @@ def join(app: Any, clips: list[dict], out: Path, *, w: int = 0, h: int = 0, crf:
         raise ApiError(400, "bad_field", "沒有可以合併的影片", {"field": "files"})
     stop = cancelled or (lambda: False)
     tell = progress or (lambda x: None)
-    infos = [video.probe(app, Path(c["path"])) for c in clips]
-    for n, info in enumerate(infos, 1):
-        if info["kind"] != "video":
-            raise ApiError(415, "media_type", f"第 {n} 個檔案不是影片")
-    w, h = (w or infos[0]["w"]) // 2 * 2, (h or infos[0]["h"]) // 2 * 2
-    size = int(sum(i["size"] for i in infos) * 1.5) + 50_000_000
-    ensure_space(app, out.parent, size)
-    ensure_space(app, app.store.root, size)
-    part = out.with_name(out.name + ".part")
-    silent = sound == "none"
+    part, silent = out.with_name(out.name + ".part"), sound == "none"
     try:
+        infos = [video.probe(app, Path(c["path"])) for c in clips]
+        for n, info in enumerate(infos, 1):
+            if info["kind"] != "video":
+                raise ApiError(415, "media_type", f"第 {n} 個檔案不是影片")
+        w, h = (w or infos[0]["w"]) // 2 * 2, (h or infos[0]["h"]) // 2 * 2
+        size = int(sum(i["size"] for i in infos) * 1.5) + 50_000_000
+        ensure_space(app, out.parent, size)
+        ensure_space(app, app.store.root, size)
         if (song is None or silent) and not any(c.get("seconds") or (c.get("audio") and not silent) for c in clips) \
                 and _equal(app, clips, w, h, silent):
             try:
-                _copy(app, clips, part, silent, stop, tell, sum(i["duration"] for i in infos))
-                info = _finish(app, part, out)
-                if abs(info["frames"] - sum(i["frames"] for i in infos)) <= 1:
-                    return info
-                app.log.warn("join: the copied film has a wrong length, encoding instead")
+                _build(app, clips, infos, part, silent, None, stop, tell,
+                       lambda picture, told: _copy(app, clips, infos, picture, stop, told))
+                return _finish(app, part, out)
             except ApiError as error:
                 app.log.warn(f"join: stream copy failed, encoding instead: {error.message}")
-        _encode(app, clips, infos, part, w, h, crf, silent, song, stop, tell)
+        _build(app, clips, infos, part, silent, song, stop, tell,
+               lambda picture, told: _pictures(app, clips, infos, picture, w, h, crf, stop, told))
         return _finish(app, part, out)
     finally:
         try:
@@ -97,7 +96,7 @@ def _equal(app: Any, clips: list[dict], w: int, h: int, silent: bool) -> bool:
         look: tuple = tuple(v.get(k) for k in _SAME)
         if not silent:
             if a is not None:
-                # sound that is much shorter or longer than the picture would shift everything behind it
+                # sound that is much shorter or longer than the picture: the file is not one of the usual kind
                 if a.get("codec_name") != "aac" or abs(float(a.get("duration") or 0) - float(v.get("duration") or 0)) > 0.06:
                     return False
             look += tuple(a.get(k) for k in _SAME_SOUND) if a else (None,)
@@ -108,20 +107,26 @@ def _equal(app: Any, clips: list[dict], w: int, h: int, silent: bool) -> bool:
     return True
 
 
-def _copy(app: Any, clips: list[dict], part: Path, silent: bool, stop: Callable[[], bool], tell: Callable[[float], None],
-          length: float) -> None:
+def _copy(app: Any, clips: list[dict], infos: list[dict], out: Path, stop: Callable[[], bool],
+          tell: Callable[[float], None]) -> list[int]:
+    """Puts the pictures of all clips behind each other; returns the frames of each clip."""
     listing = app.store.tmp(".txt")
+    counts = [info["frames"] for info in infos]
+    total = sum(counts)
     rows = ["ffconcat version 1.0"]
-    for clip in clips:
+    for clip, count in zip(clips, counts):
         name = str(Path(clip["path"]).resolve()).replace("\\", "/").replace("'", "'\\''")
-        rows.append(f"file '{name}'")
+        rows += [f"file '{name}'", f"duration {count / FPS:.6f}"]          # not the length of a longer sound track
     try:
         listing.write_text("\n".join(rows) + "\n", encoding="utf-8")
-        _follow(app, ["-f", "concat", "-safe", "0", "-protocol_whitelist", "file", "-i", str(listing), "-map", "0:v:0",
-                      *(["-an"] if silent else ["-map", "0:a?"]), "-c", "copy", "-movflags", "+faststart", "-f", "mp4", "-y", str(part)],
-                stop, tell, length, 0.0, 1.0)
+        _follow(app, ["-f", "concat", "-safe", "0", "-protocol_whitelist", "file", "-i", str(listing), "-map", "0:v:0", "-an",
+                      "-c", "copy", "-f", "mp4", "-y", str(out)], stop, tell, total / FPS, 0.0, 1.0)
     finally:
         listing.unlink(missing_ok=True)
+    made = video.probe(app, out)
+    if made["frames"] != total or abs(made["duration"] - total / FPS) > 0.5 / FPS:
+        raise ApiError(415, "unreadable", "直接接起來的長度不對")
+    return counts
 
 
 def _follow(app: Any, args: list[str], stop: Callable[[], bool], tell: Callable[[float], None], length: float,
@@ -141,11 +146,13 @@ def _follow(app: Any, args: list[str], stop: Callable[[], bool], tell: Callable[
 
 # -- encode ----------------------------------------------------------------------------------------------------
 
-def _encode(app: Any, clips: list[dict], infos: list[dict], part: Path, w: int, h: int, crf: int, silent: bool,
-            song: Path | None, stop: Callable[[], bool], tell: Callable[[float], None]) -> None:
+def _build(app: Any, clips: list[dict], infos: list[dict], part: Path, silent: bool, song: Path | None,
+           stop: Callable[[], bool], tell: Callable[[float], None],
+           pictures: Callable[[Path, Callable[[float], None]], list[int]]) -> None:
+    """`pictures(file, tell)` writes the silent film and returns the frames of each clip; the sound is added here."""
     picture, sound = app.store.tmp(".mp4"), app.store.tmp(".pcm")
     try:
-        counts = _pictures(app, clips, infos, picture, w, h, crf, stop, lambda x: tell(0.9 * x))
+        counts = pictures(picture, lambda x: tell(0.9 * x))
         total = sum(counts)
         with_sound = not silent and (song is not None or any(c.get("audio") or i["has_audio"] for c, i in zip(clips, infos)))
         args = ["-i", str(picture)]
@@ -360,15 +367,23 @@ class _Sound:
 # -- names and the free join -----------------------------------------------------------------------------------
 
 def film_path(folder: Path, name: str) -> Path:
-    """`<yyyymmdd_HHMMSS>_<name>.mp4`, not yet used in the folder."""
+    """`<yyyymmdd_HHMMSS>_<name>.mp4`, not yet used in the folder.
+
+    Its empty `.part` file keeps the name: a second join of the same second and name gets another one.
+    """
     name = re.sub(r"\.mp4$", "", str(name).strip(), flags=re.I)
     name = re.sub(r'[\x00-\x1f\x7f\\/:*?"<>|%\s]+', "_", name).strip("._ ")[:60].strip("._ ") or "join"
     stem = f"{time.strftime('%Y%m%d_%H%M%S')}_{name}"
     path, n = folder / f"{stem}.mp4", 1
-    while path.exists() or path.with_name(path.name + ".part").exists():
+    while True:
+        if not path.exists():
+            try:
+                path.with_name(path.name + ".part").open("xb").close()
+                return path
+            except FileExistsError:
+                pass
         n += 1
         path = folder / f"{stem}_{n}.mp4"
-    return path
 
 
 def start(app: Any, files: list[dict], name: str, sound: str) -> dict:

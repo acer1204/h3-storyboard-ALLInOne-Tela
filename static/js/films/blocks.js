@@ -11,7 +11,7 @@ import * as check from "../core/check.js";
 import { E, put, badge, btn, clock, secs, thumb, scope, input, cardLabel, ensureCss } from "./util.js";
 import { getPlan, onPlan, watchPlan, promptOf, isEdited } from "./plan.js";
 import { followJob, blockStates } from "./states.js";
-import { ranges, parseRanges } from "./doc.js";
+import { ranges, parseRanges, isUnwritten } from "./doc.js";
 import "./actions.js";
 
 const LEVEL = { block: "err", confirm: "warn", warn: "warn" };
@@ -24,8 +24,7 @@ export function mountBlocks(el, opt = {}) {
   let o = { ...opt }, current = opt.current || 0, lastTick = 0, job = null;
 
   const count = E("span", { class: "fm-count", role: "status" });
-  const range = input("", () => {}, { class: "inp fm-range", placeholder: t("films.blocks.range_ph"), "aria-label": t("films.blocks.range"), inputmode: "numeric" });
-  range.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); typed(); } });
+  const range = input("", () => {}, { class: "inp fm-range", placeholder: t("films.blocks.range_ph"), "aria-label": t("films.blocks.range") });
   range.addEventListener("change", typed);
   const tools = E("div", { class: "row fm-tools" },
     btn(t("films.blocks.all"), () => pick(null)), btn(t("films.blocks.invert"), invert), range);
@@ -56,9 +55,10 @@ export function mountBlocks(el, opt = {}) {
   }
   function invert() { const now = picks(); pick(numbers().filter((n) => !now.includes(n))); }
   function typed() {
-    const list = parseRanges(range.value, numbers().length);
-    range.classList.toggle("bad", list === null);
-    if (list) pick(list);
+    if (!range.value.trim()) return pick(null);          // the empty box stands for all blocks
+    const list = parseRanges(range.value, numbers().length), bad = !list || !list.length;
+    range.classList.toggle("bad", bad);
+    if (!bad) pick(list);
   }
   function toggle(n, on, wide) {
     let now = picks();
@@ -95,6 +95,7 @@ export function mountBlocks(el, opt = {}) {
     for (const i of [...((p && p.issues) || []), ...((pre && pre.issues) || [])]) {
       const id = `${i.code}|${i.block}|${i.field}`;
       if (i.block === null || i.block === undefined || seen.has(id)) continue;
+      if (i.code === "md_invalid" && isUnwritten(p.doc, i.block, (i.details || i).line)) continue;      // the row already says that the prompt is missing
       seen.add(id); out.push(i);
     }
     return out;

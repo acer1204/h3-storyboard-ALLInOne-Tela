@@ -198,6 +198,8 @@ export function mountPromptJob(el, { id, apply = null, onApply, onClose, onState
     }
     row(t("prompt.job.model"), job.llm?.model ? `${job.llm.model}，${t("prompt.job.ctx", { n: job.llm.n_ctx })}` : "");
     row(t("prompt.job.degraded"), (job.llm?.degraded || []).join("、"));
+    const used = job.llm?.experience || {};
+    row(t("prompt.job.experience"), [used.manual ? t("prompt.job.expMine") : "", used.rules ? t("prompt.job.expRules", { n: used.rules }) : ""].filter(Boolean).join("、"));
     const calls = job.calls || [];
     if (calls.length) row(t("prompt.job.calls"), t("prompt.job.callsText", { n: calls.length, a: calls.reduce((x, c) => x + (c.in || 0), 0), b: calls.reduce((x, c) => x + (c.out || 0), 0) }));
     more.hidden = !info.childNodes.length;
@@ -247,7 +249,7 @@ export function mountPromptJob(el, { id, apply = null, onApply, onClose, onState
     title.disabled = !full;
     title.append(h("span", { class: `badge ${UNIT_BADGE[u.state] || "b-mut"}` }, t(`prompt.ustate.${u.state}`)),
       h("span", { class: "pr-u-name" }, u.title ? s2t(u.title) : t(job.kind === "single" ? (job.units.length > 1 ? "prompt.unit.part" : "prompt.title") : "prompt.unit.block", { n: u.n })),
-      h("span", { class: "hint pr-num" }, [u.seconds ? fmtDur(u.seconds) : "", u.tries > 1 ? t("prompt.unit.tries", { n: u.tries }) : "", u.edited ? t("prompt.unit.edited") : "",
+      h("span", { class: "hint pr-num" }, [u.seconds ? t("prompt.unit.length", { t: fmtDur(u.seconds) }) : "", u.tries > 1 ? t("prompt.unit.tries", { n: u.tries }) : "", u.edited ? t("prompt.unit.edited") : "",
         u.errors.length ? t("prompt.unit.errors", { n: u.errors.length }) : "", u.warnings.length ? t("prompt.unit.warnings", { n: u.warnings.length }) : ""].filter(Boolean).join(" · ")));
     if (!open || !full) { body.hidden = true; return; }
     body.hidden = false;

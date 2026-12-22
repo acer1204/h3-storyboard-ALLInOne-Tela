@@ -128,7 +128,7 @@ class Ctx:
         if not self.offline:
             self._engine._change(self.id, put)
 
-    def used(self, spec: Spec, sections: list[dict], degraded: list[str]) -> None:
+    def used(self, spec: Spec, sections: list[dict], degraded: list[str], learned: dict[str, Any] | None = None) -> None:
         """Records what a request was made of."""
         registry = self._engine.registry
         skill = registry.profile(spec.profile)["skill"]
@@ -140,7 +140,8 @@ class Ctx:
             doc["skill"] = {**old, "sections": list(known.values())}
             status = self._engine.llm.status()
             doc["llm"] = {"model": status["model"], "n_ctx": status["n_ctx"], "tier": status["tier"],
-                          "degraded": list(dict.fromkeys(doc["llm"]["degraded"] + degraded))[:30]}
+                          "degraded": list(dict.fromkeys(doc["llm"]["degraded"] + degraded))[:30],
+                          "experience": learned or {"manual": False, "rules": 0}}
         self._engine.llm.status()                       # may ask the server; not while the lock is held
         self._engine._change(self.id, put)
 
@@ -627,7 +628,7 @@ class Engine:
                 "id": id, "rev": 0, "idem": idem, "kind": kind, "title": title, "state": "queued", "step": "", "step_label": "等待中",
                 "done": 0, "total": 0, "created": created, "started": None, "ended": None,
                 "input": {"draft": draft, "card": card if kind == "read_card" else None, "item": str(item or ""), "auto": bool(auto)},
-                "skill": None, "llm": {"model": "", "n_ctx": 0, "tier": "", "degraded": []}, "steps": {}, "units": [], "ask": None,
+                "skill": None, "llm": {"model": "", "n_ctx": 0, "tier": "", "degraded": [], "experience": {"manual": False, "rules": 0}}, "steps": {}, "units": [], "ask": None,
                 "calls": [], "result": {}, "warnings": [], "error": None}
             try:
                 row = self._change(id, lambda d: None)

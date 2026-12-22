@@ -99,6 +99,22 @@ class Forms(unittest.TestCase):
         with self.assertRaises(ApiError):
             self.f.normalize([1, 2])
 
+    def test_a_number_with_hundreds_of_digits(self) -> None:
+        from h3tela.errors import ApiError
+        draft = self.f.default_draft("multi")
+        draft["form"]["steps"] = 10 ** 400
+        with self.assertRaises(ApiError) as caught:
+            self.f.normalize(draft)
+        self.assertEqual(caught.exception.details["field"], "form.steps")
+        self.assertEqual([field for field, _ in self.f.number_problems(draft)], ["form.steps"])
+
+    def test_tags_in_the_spelling_of_the_plugin(self) -> None:
+        text = "<picture3> 和 < VIDEO 1 >，<Picture 2> 不變，<b>"
+        plain = self.f.plain_tags(text)
+        self.assertEqual(plain, "<Picture 3> 和 <Video 1>，<Picture 2> 不變，<b>")
+        self.assertEqual(self.f.plain_tags(plain), plain)
+        self.assertEqual(self.f.tags_in(plain), self.f.tags_in(text))
+
     def test_only_known_cards(self) -> None:
         info = {"kind": "image", "ext": "png", "size": 1, "w": 1, "h": 1, "duration": 0, "fps": 0, "frames": 0,
                 "has_audio": False, "ratio": "1:1"}

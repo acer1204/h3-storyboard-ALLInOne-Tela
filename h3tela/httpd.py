@@ -26,6 +26,7 @@ BODY_IDLE_S = 60.0
 CHUNK = 256 * 1024
 DRAIN = 1024 * 1024             # unread bodies up to this size are read so that the connection can stay
 LINGER_S = 5.0
+MAX_DEPTH = 100                 # nested lists and objects in a body; copying a deeper one ends in a RecursionError
 
 MIME = {
     ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
@@ -126,9 +127,12 @@ class Request:
         while self.left > 0:
             parts.append(self.read(self.left))
         try:
-            value = json.loads(b"".join(parts).decode("utf-8"), parse_constant=_no_constant, parse_float=_finite)
+            value = json.loads(b"".join(parts).decode("utf-8"), parse_constant=_no_constant, parse_float=_finite,
+                               parse_int=_whole)
         except (ValueError, RecursionError):
             raise ApiError(400, "bad_json", "請求內容不是正確的 JSON") from None
+        if _too_deep(value):
+            raise ApiError(400, "bad_json", f"請求內容的層數太多，上限 {MAX_DEPTH} 層")
         if not isinstance(value, dict):
             raise ApiError(400, "bad_json", "請求內容必須是 JSON 物件")
         return value
@@ -143,6 +147,22 @@ def _finite(text: str) -> float:
     if value in (float("inf"), float("-inf")):
         raise ValueError(text)
     return value
+
+
+def _whole(text: str) -> int:
+    if len(text) > 300:                         # float() and math.isfinite() fail above 1e308
+        raise ValueError("number too large")
+    return int(text)
+
+
+def _too_deep(value: Any) -> bool:
+    level = [value]
+    for _ in range(MAX_DEPTH + 1):
+        level = [child for box in level if isinstance(box, (dict, list))
+                 for child in (box.values() if isinstance(box, dict) else box)]
+        if not level:
+            return False
+    return True
 
 
 def too_large(limit: int) -> ApiError:
@@ -298,6 +318,8 @@ class _Handler(BaseHTTPRequestHandler):
         self._sent = False
         self._status = 0
         self._request: Request | None = None
+        if self.request_version == "HTTP/0.9":    # the base class would build no header lines for it
+            self.request_version = "HTTP/1.0"
         path = self.path.split("?", 1)[0].split("#", 1)[0]
         self.server.busy(self.connection, True)
         try:

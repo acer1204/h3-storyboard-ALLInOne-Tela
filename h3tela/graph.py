@@ -8,6 +8,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import math
 import re
 from dataclasses import dataclass, field
 from typing import Any
@@ -76,6 +77,7 @@ class Plan:
     gone: dict[str, ApiError] = field(default_factory=dict)
     join: str = "none"
     sound: str = "keep"
+    canvas_cut: int = 0                             # frames wanted when an inpaint canvas is too short for them
 
     @property
     def form(self) -> dict[str, Any]:
@@ -207,7 +209,22 @@ def _audio_of(plan: Plan, mode: str, wanted: str, written: list[str]) -> tuple[s
         return "generate", "影片 1 沒有聲音，改為生成聲音"
     if plan.form["inpaint"]["on"] and silent:
         return "generate", "局部重繪的底片沒有聲音，改為生成聲音"
+    if plan.form["inpaint"]["on"] and plan.kind == "whole":
+        return "generate", "局部重繪的整段輸出無法沿用原片聲音，改為生成聲音"
     return "forced", ""
+
+
+def sent_audio(plan: Plan) -> str:
+    """The sound to ask the plugin for.
+
+    With the source sound of an inpainted clip the plugin sends tela the path of the clip, which tela's server refuses.
+    The pass is rendered silent instead and chain.py puts the sound of the canvas on it, as the author's own page does.
+    """
+    form = plan.form
+    if not form["inpaint"]["on"] or form["audio"] != "forced":
+        return form["audio"]
+    kept = plan.kind in ("single", "blocks") and any(p.frames and p.audio == "forced" for p in plan.passes)
+    return "none" if kept else "generate"
 
 
 def _aspect_of(plan: Plan, mode: str, written: list[str]) -> float | None:
@@ -218,7 +235,9 @@ def _aspect_of(plan: Plan, mode: str, written: list[str]) -> float | None:
     if "video:1" not in written:
         return None
     card = plan.cards["video:1"]
-    w, h = numbers.decoded_size(card["info"]["w"], card["info"]["h"], (card["opts"] or {}).get("size", "720P"))
+    first = next((plan.cards[k]["info"] for k in written if k.startswith("image")), {})
+    w, h = numbers.decoded_size(card["info"]["w"], card["info"]["h"], (card["opts"] or {}).get("size", "720P"),
+                                (first.get("w") or 0) * (first.get("h") or 0))
     return w / h if w and h else None
 
 
@@ -240,6 +259,32 @@ def _finish(plan: Plan, item: Pass, ratio: str, wanted_audio: str, segment: tupl
     return item
 
 
+def canvas_frames(card: dict[str, Any]) -> int:
+    """Frames at 24 fps from the start of the chosen range to the end of the file; 0 = unknown."""
+    total, rate = float(card["info"].get("duration") or 0), float(card["info"].get("fps") or 0)
+    if total <= 0:
+        return 0
+    spare = 0 if abs(rate - numbers.FPS) < 0.01 else 1                # resampling may lose the last one
+    return max(1, int(total * numbers.FPS + 0.01) - spare - round(forms.range_of(card)[0] * numbers.FPS))
+
+
+def _fit_canvas(plan: Plan, seconds: float) -> float:
+    """tela refuses a canvas that is shorter than the render, whose length is rounded up to 17k+5.
+
+    The range is read a little further when the file goes on, else the render becomes shorter.
+    """
+    card, form = plan.cards["video:1"], plan.form
+    frames, have = numbers.frames_for(max(seconds, 0.01)), canvas_frames(card)
+    if have and frames > have:
+        plan.canvas_cut = frames
+        frames = numbers.frames_within(have) or frames                # too short for any render: preflight blocks
+    start, end = card["trim"]
+    if end > 0:
+        card["trim"] = [start, max(end, math.ceil((start + frames / numbers.FPS) * 1000) / 1000)]
+    form["follow"], form["seconds"] = False, frames / numbers.FPS
+    return form["seconds"]
+
+
 def _single(plan: Plan) -> list[Pass]:
     form = plan.form
     sent, written, why = _cards_of(plan, plan.mode)
@@ -249,6 +294,8 @@ def _single(plan: Plan) -> list[Pass]:
         start, end = forms.range_of(plan.cards["video:1"])
         seconds = end - start or seconds
     seconds = min(seconds, numbers.MAX_FRAMES / numbers.FPS)
+    if form["inpaint"]["on"] and "video:1" in written:
+        seconds = _fit_canvas(plan, seconds)
     return [_finish(plan, Pass(None, plan.mode, numbers.frames_for(max(seconds, 0.01)), seconds, form["prompt"], sent, written),
                     form["ratio"], form["audio"])]
 
@@ -374,7 +421,7 @@ def _film(plan: Plan) -> None:
         plan.sound = "keep"
     else:
         plan.sound = wish["sound"]
-    if plan.join == "plugin" and plan.sound != "keep":
+    if plan.join == "plugin" and (plan.sound != "keep" or sent_audio(plan) != plan.form["audio"]):
         plan.join = "own"                            # the plugin can only keep the sound of its blocks
 
 
@@ -400,6 +447,7 @@ def resolve(app: Any, draft: dict[str, Any]) -> Plan:
     catalog = service.get() if service is not None else None
     rows, words = loras.expand(app, draft)
     if service is not None:
+        service.fill_model(draft)
         names = [r["name"] for r in service.loras()]
         for row in rows:
             row["lora"] = _exact(row["lora"], names)
@@ -446,18 +494,25 @@ def resolve(app: Any, draft: dict[str, Any]) -> Plan:
 
 # ---------------------------------------------------------------- graph
 
+def final_text(prompt: str, words: str) -> str:
+    """A prompt as it is sent: tags in the plugin's spelling, trigger words put in."""
+    return loras.insert_words(forms.plain_tags(prompt), words)
+
+
 def _studio(plan: Plan, run: dict[str, Any] | None) -> tuple[dict[str, Any], str]:
     """The complete studio form and the md text without a job line."""
     form = copy.deepcopy(plan.form)
     form["preset"] = plan.preset_id
+    form["audio"] = sent_audio(plan)
     form["face_blur"] = "关"
     form["refmods"] = [r for r in form["refmods"] if r["file"]]
     form["dials"] = [r for r in form["dials"] if r["file"]]
     if plan.windowed:
-        form["neg"] = ""                            # with @segment the plugin would leave it in the request (T31)
+        # with @segment the plugin leaves a negative prompt in the request (T31); it adds its own one to CFG > 1
+        form["neg"] = form["cfg"] = ""
     text = ""
     if plan.kind == "single":
-        form["prompt"] = loras.insert_words(form["prompt"], plan.words)
+        form["prompt"] = final_text(form["prompt"], plan.words)
         form["md"] = {**form["md"], "text": "", "edits": {}, "start": "顺序生成", "numbers": "1", "merge": True}
         return form, text
     form["prompt"] = ""
@@ -470,7 +525,7 @@ def _studio(plan: Plan, run: dict[str, Any] | None) -> tuple[dict[str, Any], str
     from . import md
 
     text = str((run or {}).get("md_text") or form["md"]["text"])
-    text = md.map_prompts(text, lambda n, body: loras.insert_words(body, plan.words)) if plan.words else text
+    text = md.map_prompts(text, lambda n, body: final_text(body, plan.words))
     start, numbers_ = (str(run["start"]), str(run["numbers"])) if run else \
         md.pick_values(plan.draft["film"]["picks"], len(plan.blocks))
     if run:
@@ -478,7 +533,7 @@ def _studio(plan: Plan, run: dict[str, Any] | None) -> tuple[dict[str, Any], str
     else:
         merge = plan.join == "plugin"
     form["md"].update(text=text, path="", start=start, numbers=numbers_, merge=merge,
-                      edits={n: loras.insert_words(t, plan.words) for n, t in form["md"]["edits"].items()})
+                      edits={n: final_text(t, plan.words) for n, t in form["md"]["edits"].items()})
     if plan.kind == "blocks":
         form["output"]["save"] = True               # the plugin fails after the render without it
     return form, text

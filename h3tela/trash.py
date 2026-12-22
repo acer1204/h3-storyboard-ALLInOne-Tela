@@ -166,7 +166,6 @@ class Trash:
         with self._claim(tid):
             folder, m = self._folder(tid), self._manifest(tid)
             todo: list[tuple[Path, Path]] = []
-            same: list[Path] = []
             for row in m["files"]:
                 here, home = folder / Path(str(row["name"])).name, Path(str(row["from"]))
                 if not self._allowed(home):
@@ -175,8 +174,7 @@ class Trash:
                     if not here.is_file():
                         continue                                          # never left its place
                     if home.is_file() and filecmp.cmp(here, home, shallow=False):
-                        same.append(here)
-                        continue
+                        continue                                          # the copy goes with the entry
                     raise ApiError(409, "exists", f"原位置已經有另一個「{home.name}」，請先把它改名或移走")
                 if not here.is_file():
                     raise ApiError(404, "file_gone", f"回收區裡的「{home.name}」已不在")
@@ -199,9 +197,10 @@ class Trash:
                     raise
                 self.app.log.exception("trash: restore failed")
                 raise ApiError(500, "internal", "還原失敗，項目仍在回收區") from error
-            for path in same:
-                path.unlink(missing_ok=True)
-            self._drop(folder)
+            try:
+                self._drop(folder)
+            except OSError:                                               # everything is back; the entry stays listed
+                self.app.log.warn("trash: an entry is restored, but its folder is in use")
         self.app.bus.publish("trash", {}, "trash")
         self.app.bus.publish("media", {}, "media")
 

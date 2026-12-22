@@ -70,7 +70,7 @@ def busy(app: Any) -> bool:
         try:
             return bool(app.comfy.queue())
         except ApiError:
-            return False
+            return True                                   # not known: nothing may be deleted under a running prompt
     return False
 
 

@@ -19,6 +19,13 @@ MODEL_FOLDERS: dict[str, tuple[str, ...]] = {
     "checkpoint": ("diffusion_models", "unet"), "text_encoder": ("text_encoders", "clip"), "lora": ("loras",),
 }
 _H3 = re.compile(r"h3|minimax", re.I)
+# main model of a draft without one: patterns of the file name, best first
+# (owner decision: the model of the skills' author in every mode, the official ones only without it)
+_AUTHOR = (r"feihou.*remix.*animate.*pruned", r"feihou.*remix.*pruned", r"feihou.*remix")
+_REF_MODELS = (r"ref2va.*pruned|pruned.*ref2va",)
+_FL_MODELS = (r"fl2va.*pruned|pruned.*fl2va",)
+_MODELS = {"multi": (*_AUTHOR, *_REF_MODELS), "replace": (*_AUTHOR, *_REF_MODELS), "fl": (*_AUTHOR, *_FL_MODELS),
+           "t2v": (*_AUTHOR, *_FL_MODELS, *_REF_MODELS)}
 
 
 def is_ascii(text: str) -> bool:
@@ -145,6 +152,20 @@ class Catalog:
     def combos(self, key: str) -> list[str]:
         return self._combos.get(key) or []
 
+    def default_checkpoint(self, mode: str) -> str:
+        """The installed main model for a draft that names none, "" when nothing fits. Never a Remake one."""
+        rows = [(re.split(r"[\\/]", name)[-1].lower(), name) for name in self.combos("checkpoint")]
+        rows = [row for row in rows if "remake" not in row[0]]
+        rows.sort(key=lambda row: "fl2va" in row[0] and "ref2va" in row[0])      # a mix of both families comes last
+        return next((name for rule in _MODELS.get(mode, ()) for base, name in rows
+                     if re.search(rule, base) and self.readable("checkpoint", name) == "ok"), "")
+
+    def fill_model(self, draft: dict[str, Any]) -> dict[str, Any]:
+        """Gives a normalized draft without a main model the default one, in place. A choice is never replaced."""
+        if not draft["models"]["checkpoint"]:
+            draft["models"]["checkpoint"] = self.default_checkpoint(draft["form"]["mode"])
+        return draft
+
     def models(self) -> dict[str, Any]:
         checkpoints = [{"name": n, "group": "h3" if _H3.search(n) else "other", "ascii": self.readable("checkpoint", n) != "no"}
                        for n in self.combos("checkpoint")]
@@ -171,7 +192,7 @@ class Catalog:
     def answer(self) -> dict[str, Any]:
         """GET /api/catalog."""
         return {"offline": self.offline or not self.app.comfy.online, "ts": self.ts, "catalog": self._catalog,
-                "models": self.models(), "defaults": {ws: forms.default_draft(ws) for ws in forms.WORKSPACES},
+                "models": self.models(), "defaults": {ws: self.fill_model(forms.default_draft(ws)) for ws in forms.WORKSPACES},
                 "ranges": forms.RANGES, "multistep": list(forms.MULTISTEP)}
 
     # -- files tela can open

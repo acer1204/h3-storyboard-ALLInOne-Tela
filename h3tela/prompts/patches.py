@@ -166,7 +166,8 @@ def plan(engine: Any, kind: str, draft: dict[str, Any]) -> dict[str, Any]:
     lean = budget.tier(n_ctx) != "full"
     room = budget.room(n_ctx, budget.answer_tokens(3000, n_ctx))
     out: dict[str, Any] = {"profile": "", "profile_name": "", "reason": "", "mode_hint": "", "facts": "", "windows": [], "sections": [],
-                           "dropped": [], "tokens": 0, "room": room, "warnings": [], "lora_hint": ""}
+                           "dropped": [], "tokens": 0, "room": room, "warnings": [], "lora_hint": "",
+                           "experience": app.experience.block(draft["ws"])[0] if app.experience is not None else ""}
     if not app.cfg.llm_url:
         out["warnings"].append("尚未設定語言模型，請在設定填入 LLM 位址")
     if kind != "single":

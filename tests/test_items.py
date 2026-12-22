@@ -104,6 +104,24 @@ class Items(ItemCase):
         self.assertEqual(self.fake.graphs, [])
         self.assertFalse([i for i in ids if self.state(i) == "sent"])
 
+    def test_stop_while_the_prompt_job_is_being_created(self) -> None:
+        self.llm.gate.clear()
+        ids = self.add(self.wish(1))
+        real, answers = self.app.prompts.create, []
+
+        def create(*args, **kw) -> dict:
+            row = real(*args, **kw)
+            answers.append(self.http.post("/api/items/stop", {"ws": "t2v"}))
+            return row
+
+        self.app.prompts.create = create
+        reply = self.http.post("/api/items/write", {"ids": ids, "auto": True, "confirm": []})
+        self.assertEqual(answers[0].json["ids"], ids)
+        self.assertEqual([f["code"] for f in reply.json["failed"]], ["wrong_state"], reply)
+        self.assertEqual(self.state(ids[0]), "pending")
+        wait(lambda: [r["state"] for r in self.http.get("/api/prompt/jobs").json["rows"]] == ["canceled"], what="canceled")
+        self.llm.gate.set()
+
     def test_crash_while_writing(self) -> None:
         self.llm.gate.clear()
         ids = self.add(self.wish(1), self.wish(2))
@@ -129,6 +147,7 @@ class Items(ItemCase):
 
         self.app.jobs.submit = dies
         self.http.post("/api/items/send", {"ids": ids, "confirm": []})
+        wait(lambda: self.fake.graphs, what="the prompt has arrived")        # killed before that it would end as `lost`
         self.crash()
         self.open()
         if self.state(ids[0]) != "sent":
@@ -151,3 +170,24 @@ class Items(ItemCase):
         self.assertEqual(self.items()[ids[0]]["error"], "", "waiting is no error")
         self.fake.online()
         wait(lambda: self.state(ids[0]) == "sent", 20, "sent")
+
+    def test_comfyui_goes_away_during_the_automatic_send(self) -> None:
+        """The monitor has not noticed it yet, so the check before the submit is the first to know."""
+        ids = self.add(self.wish(1), self.wish(2))
+        real, calls = self.app.jobs.submit, []
+
+        def submit(*args, **kw) -> dict:
+            calls.append(1)
+            if len(calls) == 1:
+                self.fake.offline()
+                wait(lambda: not self.app.comfy.online, what="offline")
+            return real(*args, **kw)
+
+        self.app.jobs.submit = submit
+        self.http.post("/api/items/write", {"ids": ids, "auto": True, "confirm": []})
+        wait(lambda: calls and not self.app.comfy.online, 20, "first send refused")
+        self.fake.online()
+        for item_id in ids:
+            wait(lambda: self.state(item_id) == "sent", 20, "sent")
+            self.wait_job(self.items()[item_id]["jobs"][0], "done")
+        self.assertEqual(len(self.fake.graphs), 2)

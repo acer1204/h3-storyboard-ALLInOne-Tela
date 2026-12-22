@@ -88,6 +88,11 @@ class Checks(SharedCase):
         self.assertTrue(any(r["from"] == "preset" for r in check["loras"]))
         self.assertIsNone(check["film"])
 
+    def test_a_broken_stamp_never_raises(self) -> None:
+        draft = self.t2v()
+        draft["stamp"] = {"mode": "t2v", "cards": [None, "x", "film:1:a:b"]}
+        self.assertTrue(self.app_check(draft)["ok"])
+
     def test_wrong_drafts_never_raise(self) -> None:
         for draft in ({}, {"ws": "multi"}, {"ws": "nope"}, {"ws": "md", "form": {"md": {"text": "\x00"}}}):
             check = self.app_check(draft)
@@ -97,11 +102,37 @@ class Checks(SharedCase):
 
     def test_models(self) -> None:
         self.has("checkpoint_missing", self.t2v(models={"checkpoint": "nope.safetensors"}), BLOCK, field="models.checkpoint")
-        self.has("checkpoint_missing", self.t2v(models={"checkpoint": ""}), BLOCK)
+        self.ok(self.t2v(models={"checkpoint": ""}))            # the server takes an installed one
+        with mock.patch.object(self.app.catalog, "_combos", {**self.app.catalog._combos, "checkpoint": self.fake.checkpoints[2:]}):
+            self.has("checkpoint_missing", self.t2v(models={"checkpoint": ""}), BLOCK, field="models.checkpoint")
         self.has("encoder_missing", self.t2v(models={"text_encoder": "nope"}), BLOCK, field="models.text_encoder")
         issue = self.has("lora_missing", self.t2v(loras=[on("gone.safetensors")]), BLOCK, field="loras.0")
         self.assertIn("gone", issue["text"])
         self.hasnt("lora_missing", self.t2v(loras=[{**on("gone.safetensors"), "on": False}]))
+
+    def test_a_draft_shows_the_default_model(self) -> None:
+        def seen() -> str:
+            return self.http.get("/api/drafts").json["drafts"]["t2v"]["draft"]["models"]["checkpoint"]
+
+        want = self.app.catalog.default_checkpoint("t2v")
+        self.assertTrue(want)
+        self.assertEqual(seen(), want)
+        self.assertEqual(self.http.get("/api/catalog").json["defaults"]["t2v"]["models"]["checkpoint"], want)
+        for given, kept in (("", want), ("mine.safetensors", "mine.safetensors")):
+            reply = self.http.put("/api/drafts/t2v", {"base_rev": None, "draft": self.t2v(models={"checkpoint": given}), "client": "t"})
+            self.assertEqual((reply.json["draft"]["models"]["checkpoint"], seen()), (kept, kept))
+        rev = self.http.get("/api/drafts").json["drafts"]["t2v"]["rev"]
+        self.assertEqual(self.http.post("/api/drafts/t2v/reset", {"base_rev": rev}).json["draft"]["models"]["checkpoint"], want)
+
+    def test_nothing_installed_is_not_the_same_as_not_known(self) -> None:
+        name = "gone.safetensors"
+        with mock.patch.object(self.app.catalog, "_combos", {}), mock.patch.object(self.app.catalog, "_loras", []):
+            draft = self.t2v(models={"checkpoint": name}, loras=[on(name)])
+            self.has("checkpoint_missing", draft, BLOCK)
+            self.has("lora_missing", draft, BLOCK)
+            with mock.patch.object(self.app.catalog, "_catalog", None):           # never read: nothing can be said
+                self.hasnt("checkpoint_missing", draft)
+                self.hasnt("lora_missing", draft)
 
     def test_preset_lora(self) -> None:
         self.edit_catalog(preset_loras={**self.fake.catalog["preset_loras"], "H3/ref_turbo_8.safetensors": "",
@@ -192,6 +223,40 @@ class Checks(SharedCase):
         self.has("inpaint_canvas_missing", draft, BLOCK)
         self.has("face_skipped", paint("image:3", face={"mode": "white"}), WARN)
 
+    def test_inpaint_needs_a_canvas_as_long_as_the_render(self) -> None:
+        def paint(frames: int, trim: list, **form) -> dict:
+            return self.replace(cards={"image:3": self.pic(3), "video:1": self.video(frames, trim=trim)},
+                                form={"prompt": "换衣服", "inpaint": {"on": True, "mask": "image:3"}, **form})
+
+        self.assertEqual(self.ok(paint(120, [1.0, 3.0]))["numbers"]["frames"], 56, "read 8 frames past the range")
+        self.has("canvas_short", paint(50, [0, 2.0]), WARN)
+        self.assertEqual(self.app_check(paint(50, [0, 2.0]))["numbers"]["frames"], 39, "nothing behind the range")
+        self.has("canvas_short", paint(48, [0, 0], follow=False, seconds=5), WARN)
+        self.has("canvas_short", paint(48, [1.5, 0]), BLOCK)
+        cards = {"image:1": self.pic(), "image:3": self.pic(3), "video:1": self.video(120)}
+        form = {"mode": "replace", "inpaint": {"on": True, "mask": "image:3"}}
+
+        def film(*ranges: str, **keys) -> dict:
+            extra = keys.get("keys", [])
+            return self.md_draft(md_text(*({"range": r, "keys": ["@pictures 1 3", *extra]} for r in ranges)), cards=cards, form=form)
+
+        self.hasnt("canvas_short", film("0-2", "2-4"))
+        self.has("canvas_short", film("0-2", "3-5"), BLOCK, block=2)
+        self.has("inpaint_sound", film("0-2", keys=["@sound source"]), BLOCK, block=1)
+
+    def test_inpaint_in_a_block_without_mask_or_canvas(self) -> None:
+        cards = {"image:1": self.pic(), "image:3": self.pic(3), "video:1": self.video(240)}
+        form = {"inpaint": {"on": True, "mask": "image:3"}}
+        full = {"range": "0-3", "keys": ["@pictures 1,3"]}
+        self.ok(self.md(full, {**full, "range": "3-6"}, cards=cards, form=form))
+        draft = self.md(full, {"range": "3-6", "keys": ["@pictures 1"]}, cards=cards, form=form)
+        self.has("inpaint_mask_missing", draft, BLOCK, block=2)
+        self.hasnt("inpaint_canvas_missing", draft)
+        draft = self.md(full, {"range": "3-6", "keys": ["@video none"]}, cards=cards, form=form)
+        self.has("inpaint_canvas_missing", draft, BLOCK, block=2)
+        whole = self.md({"range": "0-3", "keys": ["@pictures 1"]}, cards=cards, form={**form, "md": {"render": "whole"}})
+        self.has("inpaint_mask_missing", whole, BLOCK)
+
     def test_controlnet(self) -> None:
         self.ok(self.replace(form={"cn": CN}))
         self.has("cn_file_missing", self.replace(form={"cn": {**CN, "file": ""}}), BLOCK)
@@ -259,6 +324,7 @@ class Checks(SharedCase):
         self.has("md_passthrough", self.md(out, "3-5", cards=cards, form={"md": {"render": "whole"}}), BLOCK)
         self.has("md_passthrough", self.md(out), BLOCK)
         self.hasnt("md_passthrough", self.md(out, cards=cards))
+        self.has("md_passthrough", self.md({**out, "keys": ["@passthrough", "@video none"]}, cards=cards), BLOCK, block=1)
 
     def test_pack(self) -> None:
         self.has("pack_missing", self.draft("pack"), BLOCK, field="pack.id")

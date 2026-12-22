@@ -242,6 +242,15 @@ class Assets:
                 ext, wrong = real, tmp
                 tmp = tmp.with_suffix("." + real)
                 os.replace(wrong, tmp)
+        elif ext in ff.VIDEO_EXT:                             # `aid` stays the hash of the uploaded file
+            flat = self.app.store.tmp(".mp4")
+            try:
+                if video.upright(self.app, tmp, flat):
+                    _discard(tmp)
+                    tmp, ext = flat, "mp4"
+            except BaseException:
+                _discard(flat)
+                raise
         try:
             info = video.probe(self.app, tmp)
             if info["kind"] != "audio":

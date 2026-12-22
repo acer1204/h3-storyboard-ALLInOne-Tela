@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import threading
 import time
 from unittest import mock
 
@@ -142,6 +143,58 @@ class Cancel(Slow):
         self.assertEqual(self.http.post(f"/api/jobs/{job_id}/join", {"sound": "keep"}).status, 202)
         self.assertEqual(self.film_done(job_id)["film"]["state"], "done")
 
+    def test_a_join_canceled_while_it_waits(self) -> None:
+        """Both workers are taken and a render is running: nothing else looks after the join."""
+        film = self.film_done(self.wait_job(self.submit(self.film("0-1", "1-2"))["id"])["id"])["id"]
+        self.in_state("running")
+        tasks, end = self.app.tasks, threading.Event()
+        self.addCleanup(end.set)
+        for n in range(2):
+            tasks.run("cut", str(n), lambda ctx: end.wait(20) and {})
+        task = self.http.post(f"/api/jobs/{film}/join", {"sound": "keep"}).json["task"]
+        self.assertEqual(self.job(film)["film"]["state"], "run")
+        self.assertEqual(self.http.post(f"/api/tasks/{task['id']}/cancel").status, 200)
+        wait(lambda: self.job(film)["film"]["state"] == "error", 5, "the end of the join")
+        self.assertEqual(self.job(film)["film"]["error"], "canceled")
+        self.assertEqual(self.http.post("/api/history/delete", {"ids": [film]}).status, 200)
+
+    def test_a_join_that_cannot_start_leaves_nothing(self) -> None:
+        film = self.film_done(self.wait_job(self.submit(self.film("0-1", "1-2"))["id"])["id"])
+        (self.fake.output / film["results"][0]["video"]["path"]).unlink()
+        self.assertEqual(self.http.post(f"/api/jobs/{film['id']}/join", {"sound": "keep"}).status, 202)
+        self.assertEqual(self.film_done(film["id"])["film"]["state"], "error")
+        self.assertEqual([p.name for p in self.fake.output.rglob("*.part")], [])
+
+    def test_a_film_that_was_ready_is_kept(self) -> None:
+        """The plugin has joined the film with the last block; the cancel came too late."""
+        runner = self.app.jobs.runner
+        real = runner._advance
+
+        def late(job_id, job, watch):
+            if len(job["results"]) == 2 and not job["cancel"]:
+                self.app.jobs.cancel(job_id)
+                return False
+            return real(job_id, job, watch)
+
+        with mock.patch.object(runner, "_advance", late):
+            job = self.wait_job(self.submit(self.film("0-1", "1-2"))["id"])
+        self.assertEqual((job["state"], job["film"]["state"], job["film"]["by"]), ("done", "done", "plugin"))
+        self.assertEqual(job["final"], job["results"][-1]["film"])
+
+    def test_blocks_that_finished_out_of_sight_are_not_rendered_again(self) -> None:
+        job_id = self.in_state("running2", self.film("0-1", "1-2", "2-3"))
+        self.fake.offline()
+        self.cancel(job_id)
+        job = self.wait_job(job_id)                         # given up: ComfyUI does not answer
+        self.assertEqual([r["state"] for r in job["runs"]], ["done", "canceled"])
+        self.fake.release()
+        wait(lambda: self.ran(job_id) == [1, 2, 3] and self.fake.idle, what="ComfyUI went on alone")
+        self.fake.online()
+        wait(lambda: self.app.comfy.online, what="online")
+        self.resume(job_id)
+        job = self.wait_job(job_id, "done")
+        self.assertEqual((self.ran(job_id), self.blocks(job)), ([1, 2, 3], [1, 2, 3]))
+
     def test_finished_job_and_cancel_all(self) -> None:
         job_id = self.submit(self.t2v())["id"]
         self.wait_job(job_id, "done")
@@ -222,6 +275,17 @@ class Restart(Slow):
         self.assertEqual((job["state"], job["error"]["code"]), ("error", "lost"))
         self.assertEqual(len(self.fake.graphs), 2)
 
+    def test_given_up_too_early_is_followed_again(self) -> None:
+        comfy = self.app.comfy
+        self.fake.script("lose", "hang")
+        with mock.patch.multiple(comfy, queue=lambda: [], history=lambda _id: None, find=lambda _id: []):
+            job_id = self.submit(self.t2v())["id"]
+            self.assertEqual(self.wait_job(job_id, "error")["error"]["code"], "lost")
+        self.wait_job(job_id, "running")
+        self.fake.release()
+        job = self.wait_job(job_id)
+        self.assertEqual((job["state"], job["error"], len(job["results"]), len(self.fake.graphs)), ("done", None, 1, 1))
+
     def test_preparing_goes_back_to_the_queue(self) -> None:
         job_id = self.in_state("queued")
         self.crash()
@@ -248,6 +312,22 @@ class Restart(Slow):
         job = self.wait_job(job_id, "done")
         self.assertEqual(self.film_done(job_id)["film"]["state"], "done")
         self.assertEqual(len(self.fake.graphs), 1)
+
+    def test_records_of_the_first_build(self) -> None:
+        """They hold "up" or "down" as rating, also in the index."""
+        job_id = self.wait_job(self.submit(self.t2v())["id"], "done")["id"]
+        self.crash()
+        self.edit_job(job_id, rating="up")
+        path = self.tmp / "data" / "jobs" / "index.json"
+        stat = (self.tmp / "data" / "jobs" / f"{job_id}.json").stat()
+        index = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {"order": [], "rows": {}, "extra": {}}
+        index["format"] = 1
+        index["rows"][job_id] = {**index["rows"].get(job_id, {}), "state": "done", "rating": "up"}
+        index["extra"][job_id] = {**index["extra"].get(job_id, {}), "mt": [stat.st_mtime_ns, stat.st_size]}
+        path.write_text(json.dumps(index), encoding="utf-8")
+        self.open()
+        row = self.http.get("/api/history?rating=none").json["rows"][0]
+        self.assertEqual((row["id"], row["rating"], self.job(job_id)["rating"]), (job_id, 0, 0))
 
     def test_corrupt_index_and_job(self) -> None:
         ids = [self.wait_job(self.submit(self.t2v(p))["id"], "done")["id"] for p in "ab"]

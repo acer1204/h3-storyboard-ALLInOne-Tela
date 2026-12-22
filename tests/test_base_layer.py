@@ -200,6 +200,24 @@ class ConfigTests(TempCase):
         with self.assertRaises(module("errors").ApiError):
             cfg.update({"max_frames": "viel"})
 
+    def test_update_keeps_what_was_edited_by_hand(self) -> None:
+        cfg = self.load({"llm_url": "http://127.0.0.1:1"})
+        path = self.tmp / "config.json"
+        path.write_text(json.dumps({"llm_url": "http://127.0.0.1:2", "allowed_hosts": ["my.example"]}), encoding="utf-8")
+        cfg.update({"max_frames": 200})
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8")),
+                         {"llm_url": "http://127.0.0.1:2", "allowed_hosts": ["my.example"], "max_frames": 200})
+        path.write_text("{half", encoding="utf-8")
+        cfg.update({"max_frames": 201})
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual((saved["max_frames"], saved["llm_url"]), (201, "http://127.0.0.1:2"), "a broken file loses nothing")
+        self.assertEqual([p.read_text(encoding="utf-8") for p in self.tmp.glob("config.json.corrupt-*")], ["{half"])
+
+    def test_a_number_beyond_all_limits_is_only_a_bad_value(self) -> None:
+        cfg = self.load({"mem_warn_gb": 10 ** 400})
+        self.assertEqual(cfg.mem_warn_gb, 20)
+        self.assertTrue(cfg.warnings)
+
     def test_remote_comfy_is_refused(self) -> None:
         cfg = self.load({})
         with self.assertRaises(module("errors").ApiError) as caught:
@@ -216,6 +234,7 @@ class SecurityTests(TempCase):
         bad = ["../x", "sub/../../x", "/etc/passwd", "\\\\host\\share\\x", "//host/share/x", "..\\x", "a\x00b"]
         if os.name == "nt":
             bad += ["C:/Windows/win.ini", "C:x", "sub/a.mp4:stream"]
+            bad += ["con.mp4", "nul .mp4", "sub/COM1  .png"]      # Windows opens the device, whatever follows the name
         for rel in bad:
             with self.assertRaises(module("errors").ApiError, msg=rel) as caught:
                 inside(self.tmp, rel)

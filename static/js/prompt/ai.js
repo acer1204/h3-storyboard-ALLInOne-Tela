@@ -152,9 +152,15 @@ export function mountAI(el, { ws }) {
     if (!skills || skills.error) { profileHost.append(select([["auto", t("prompt.ai.auto")]], "auto", () => {}, t("prompt.ai.profile"))); return; }
     const list = (skills.profiles || []).filter((p) => p.modes.includes(d().form.mode));
     const items = [["auto", plan?.profile_name && now === "auto" ? t("prompt.ai.autoIs", { name: s2t(plan.profile_name) }) : t("prompt.ai.auto")],
-      ...list.map((p) => [p.id, s2t(p.name), p.status === "ok" ? "" : p.status === "later" ? t("prompt.ai.later") : s2t(p.reason || t("prompt.ai.locked"))])];
+      ...list.map((p) => [p.id, withSkill(p), p.status === "ok" ? "" : p.status === "later" ? t("prompt.ai.later") : s2t(p.reason || t("prompt.ai.locked"))])];
     if (!items.some(([id]) => id === now)) items.push([now, now]);
     profileHost.append(select(items, now, (v) => { set("profile", v); update(); }, t("prompt.ai.profile")));
+  }
+
+  /** 寫法 with the skill it comes from; the two differ, for example 首尾幀 has no skill of its own. */
+  function withSkill(p) {
+    const skill = (skills.skills || []).find((x) => x.id === p.skill);
+    return skill ? t("prompt.ai.withSkill", { name: s2t(p.name), skill: s2t(skill.title) }) : s2t(p.name);
   }
 
   function drawSetup() {
@@ -190,6 +196,7 @@ export function mountAI(el, { ws }) {
     clear(facts);
     if (!plan) { facts.append(h("p", { class: "hint" }, planErr || t("prompt.loading"))); return; }
     facts.append(h("p", { class: "hint" }, t("prompt.ai.size", { a: plan.tokens, b: plan.room })), h("pre", { class: "pr-pre" }, plan.facts || ""),
+      plan.experience ? h("pre", { class: "pr-pre" }, plan.experience) : null,
       h("ul", { class: "pr-secs" }, (plan.sections || []).map((x) => h("li", null, h("code", null, x.id), " ", x.file, h("span", { class: "hint" }, ` ${t("prompt.ai.tokens", { n: x.tokens })}`)))));
   }
 

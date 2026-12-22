@@ -96,8 +96,17 @@ class Tasks:
         return answer
 
     def defer(self, fn: Callable[[], None]) -> None:
-        """Runs a small piece of internal work in a worker, for event subscribers that must return at once."""
-        self._queue.put(("", fn))
+        """Runs a small piece of internal work aside, for event subscribers that must return at once.
+
+        Not in a worker: two long joins would hold it back for minutes.
+        """
+        def work() -> None:
+            try:
+                fn()
+            except Exception:
+                self.app.log.exception("deferred work failed")
+
+        threading.Thread(target=work, name="tasks-aside", daemon=True).start()
 
     def get(self, task_id: str) -> dict:
         with self._lock:
@@ -145,12 +154,6 @@ class Tasks:
     def _work(self) -> None:
         while (entry := self._queue.get()) is not None:
             tid, fn = entry
-            if not tid:
-                try:
-                    fn()
-                except Exception:
-                    self.app.log.exception("deferred work failed")
-                continue
             with self._lock:
                 task = self._tasks.get(tid)
                 if task is None or task["state"] != "queued":

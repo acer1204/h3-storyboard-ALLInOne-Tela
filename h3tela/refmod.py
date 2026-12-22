@@ -108,7 +108,7 @@ def _ascii(path: Path) -> Path:
 
 def make(app: Any, ref: dict, name: str, label: str, size: str) -> dict:
     """Checks everything and queues the task; result `{"file": "refmods/<name>.safetensors", "name": name}`."""
-    if not isinstance(name, str) or not NAME.match(name) or re.fullmatch(r"(?i)con|prn|aux|nul|com\d|lpt\d", name):
+    if not isinstance(name, str) or not NAME.fullmatch(name) or re.fullmatch(r"(?i)con|prn|aux|nul|com\d|lpt\d", name):
         raise ApiError(400, "bad_field", "檔名只能用英文字母、數字、底線和連字號，1 到 60 個字，開頭要是字母或數字", {"field": "name"})
     if size not in SIZES:
         raise ApiError(400, "bad_field", "大小只能是 0.5mp、1.0mp 或 1.5mp", {"field": "size"})

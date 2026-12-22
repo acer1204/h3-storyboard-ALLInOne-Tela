@@ -17,7 +17,7 @@ export default {
   "shell.sec.make": "生成", "shell.sec.film": "長片", "shell.sec.records": "紀錄", "shell.sec.system": "系統",
   "shell.nav.make": "生成", "shell.nav.multi": "多圖參考", "shell.nav.replace": "人物替換", "shell.nav.fl": "首尾幀", "shell.nav.t2v": "文生影片",
   "shell.nav.story": "故事成片", "shell.nav.rfilm": "長片換人", "shell.nav.md": "分鏡 md", "shell.nav.packs": "製作包",
-  "shell.nav.jobs": "任務", "shell.nav.history": "歷史", "shell.nav.library": "媒體庫", "shell.nav.models": "模型與 LoRA",
+  "shell.nav.jobs": "任務", "shell.nav.history": "歷史", "shell.nav.library": "媒體庫", "shell.nav.experience": "模型經驗", "shell.nav.models": "模型與 LoRA",
   "shell.nav.engine": "引擎", "shell.nav.settings": "系統設定", "shell.nav.about": "關於", "shell.nav.more": "更多",
   "shell.nav.asks": "待確認", "shell.nav.writes": "撰寫中", "shell.nav.new": "新",
   "shell.ws.multi": "多圖參考", "shell.ws.replace": "人物替換", "shell.ws.fl": "首尾幀", "shell.ws.t2v": "文生影片",
@@ -90,7 +90,7 @@ export default {
   "shell.extra.latent": "潛空間放大", "shell.extra.latentText": "放在 models/latent_upscale_models，檔名要有 h3 或 minimax。",
   "shell.extra.pixel": "像素放大", "shell.extra.pixelText": "放大模型放在 models/diffusion_models 或 models/upscale_models，它的 VAE 放在 models/vae。SeedVR2 要用 Comfy-Org 版本。",
   "shell.extra.refmodText": "放在 models/refmods。也可以在生成頁用圖片製作。", "shell.extra.dialText": "放在 models/dials 或 models/loras/dials。",
-  "shell.extra.white": "白模", "shell.extra.whiteText": "人物替換用的臉部處理。",
+  "shell.extra.white": "白模", "shell.extra.whiteText": "人物替換用的面部處理。",
 
   // engine
   "shell.eng.sub": "tela 是在 ComfyUI 裡生成影片的程式。", "shell.eng.state": "狀態", "shell.eng.gpu": "顯示卡", "shell.eng.vram": "顯存用量", "shell.eng.noGpu": "讀不到顯示卡的用量。",

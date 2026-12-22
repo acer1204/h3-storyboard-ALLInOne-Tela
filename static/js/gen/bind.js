@@ -53,6 +53,7 @@ export class Binder {
     if (path === "form.window.blend") return t("gen.lock.blend");
     if (path === "form.output.save") return t("gen.lock.save");
     if (path === "form.output.compare") return t("gen.lock.compare");
+    if (path === "form.face.mode") return t("gen.face.inpaint");
     return t("gen.lock.other");
   }
 }

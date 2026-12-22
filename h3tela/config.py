@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import ipaddress
 import json
-import math
 import os
 import re
 import threading
@@ -133,7 +132,7 @@ def check(key: str, value: Any) -> Any:
     if key in _RANGES:
         low, high = _RANGES[key]
         kinds = (int, float) if key in _FLOATS else (int,)
-        if isinstance(value, bool) or not isinstance(value, kinds) or not math.isfinite(value) or not low <= value <= high:
+        if isinstance(value, bool) or not isinstance(value, kinds) or not low <= value <= high:
             raise _bad(key, f"必須是 {low:g} 到 {high:g} 的{'數字' if key in _FLOATS else '整數'}")
         return value
     if key == "data_dir" and _text(key, value) == "":
@@ -200,7 +199,7 @@ class Config:
     def load(cls, path: Path, overrides: dict[str, Any]) -> "Config":
         """Order: overrides (CLI) > environment > file > default. Bad overrides raise, the rest warns."""
         cfg = cls(path)
-        cfg._file = cfg._read()
+        cfg._file = cfg._read() or {}
         for key in sorted(set(cfg._file) - set(DEFAULTS)):
             cfg.warnings.append(f"config.json：不認識的設定 {key[:60]}，已忽略")
         for key in DEFAULTS:
@@ -218,14 +217,15 @@ class Config:
         cfg._resolve(collect=True)
         return cfg
 
-    def _read(self) -> dict[str, Any]:
+    def _read(self) -> dict[str, Any] | None:
+        """The content of the file, None when it is missing or unusable."""
         try:
             raw = retry(self.path.read_bytes)
         except (FileNotFoundError, NotADirectoryError):
-            return {}
+            return None
         except OSError:
             self.warnings.append("config.json 讀不到，使用預設值")
-            return {}
+            return None
         try:
             data = json.loads(raw.decode("utf-8-sig"))      # Notepad may add a BOM
             if isinstance(data, dict):
@@ -238,7 +238,7 @@ class Config:
         except OSError:
             pass
         self.warnings.append("config.json 不是正確的 JSON，使用預設值；原內容已另存為 " + copy.name)
-        return {}
+        return None
 
     def _resolve(self, collect: bool = False) -> None:
         raw: dict[str, Any] = {}
@@ -369,7 +369,8 @@ class Config:
                         raise _bad(key, "找不到其中一個資料夾")
         with self._lock:
             before = dict(self._raw)
-            data = dict(self._file)
+            now = self._read()                  # the owner may have edited the file since the start
+            data = dict(self._file if now is None else now)
             for key, value in clean.items():
                 if value is None:
                     data.pop(key, None)

@@ -80,11 +80,36 @@ def _sound(info: dict) -> dict | None:
     return next((s for s in info.get("streams", []) if s.get("codec_type") == "audio"), None)
 
 
+def _turn(track: dict, frames: Any = ()) -> int:
+    """Degrees by which a player turns the stored picture."""
+    turn = next((s["rotation"] for part in (track, *frames) for s in part.get("side_data_list") or [] if "rotation" in s),
+                (track.get("tags") or {}).get("rotate", 0))
+    return int(_num(turn))
+
+
+def upright(app: Any, p: Path, out: Path) -> bool:
+    """Writes a clip that is stored turned (a phone held upright) as it is shown; False when nothing has to be done.
+
+    The plugin decodes the stored picture and ignores the turn, so such a clip would be rendered lying on its side.
+    Every frame keeps its time.
+    """
+    track = _picture(streams(app, p))
+    if track is None or not _turn(track) % 360:
+        return False
+    source, stdin = ff.source(p)
+    ff.run(app, [*source, "-map", "0:v:0", "-map", "0:a:0?", "-fps_mode", "passthrough", "-c:v", "libx264", "-crf", "14",
+                 "-preset", "veryfast", "-pix_fmt", "yuv420p", "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2",
+                 "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart", "-f", "mp4", "-y", str(out)],
+           stdin=stdin, timeout=3600)
+    return True
+
+
 def probe(app: Any, p: Path) -> dict:
     """Info of 4.3. Raises `unreadable` when a picture has no picture, a video no video track and so on."""
     p = Path(p)
     kind = ff.kind_of(p)
-    data = streams(app, p)
+    # the turn a camera noted in a picture (EXIF) shows up at the frame, not at the stream
+    data = streams(app, p, ["-show_frames", "-read_intervals", "%+#1"] if kind == "image" else None)
     form, v, a = data.get("format") or {}, _picture(data), _sound(data)
     info = {"kind": kind, "ext": p.suffix.lower().lstrip("."), "size": p.stat().st_size, "w": 0, "h": 0,
             "duration": 0.0, "fps": 0.0, "frames": 0, "has_audio": a is not None and kind != "image", "ratio": ""}
@@ -96,9 +121,7 @@ def probe(app: Any, p: Path) -> dict:
     if v is None or not int(_num(v.get("width"))) or not int(_num(v.get("height"))):
         raise ApiError(415, "unreadable", "讀不到畫面，檔案可能已損壞，或內容與副檔名不符")
     w, h = int(v["width"]), int(v["height"])
-    turn = next((s["rotation"] for s in v.get("side_data_list") or [] if "rotation" in s),
-                (v.get("tags") or {}).get("rotate", 0))
-    if abs(int(_num(turn))) % 180 == 90:
+    if abs(_turn(v, data.get("frames") or [])) % 180 == 90:
         w, h = h, w
     info.update(w=w, h=h, ratio=_ratio(w, h))
     if kind == "image":

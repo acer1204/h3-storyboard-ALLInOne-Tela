@@ -12,13 +12,20 @@ import {
 import { run, jobMenu, removeJobs, setMeta, clearHistory, importWorkflow, rerun, getJob } from '../records/actions.js';
 import { openCompare } from '../records/compare.js';
 import { pickJob } from '../records/picker.js';
-import { mountDetail, TAGS } from '../records/detail.js';
+import { mountDetail } from '../records/detail.js';
 
 const KEY = 'h3tela.histFilter';
-const EMPTY = { ws: '', state: '', fav: false, rating: '', tag: '', q: '' };
+const EMPTY = { ws: '', state: '', fav: false, rating: '', q: '' };
+
+const RATES = ['4-5', '3', '1-2', 'none'];
 
 function loadFilter() {
-  try { return { ...EMPTY, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { return { ...EMPTY }; }
+  try {
+    const old = JSON.parse(localStorage.getItem(KEY) || '{}');
+    const out = Object.fromEntries(Object.keys(EMPTY).map((k) => [k, old[k] ?? EMPTY[k]]));
+    if (!RATES.includes(out.rating)) out.rating = '';
+    return out;
+  } catch { return { ...EMPTY }; }
 }
 
 export function mount(el) {
@@ -53,9 +60,6 @@ export function mount(el) {
     if (v === 'fav') set({ fav: !filter.fav });
     else set({ rating: filter.rating === v ? '' : v });
   }, t('records.filter_mark'));
-  const tag = h('select', { class: 'inp rc-tagsel', 'aria-label': t('records.filter_tag') }, h('option', { value: '' }, t('records.any_tag')), TAGS.map((x) => h('option', { value: x }, x)));
-  tag.value = filter.tag;
-  tag.addEventListener('change', () => set({ tag: tag.value }));
   const bulk = h('div', { class: 'rc-bulk', role: 'toolbar', 'aria-label': t('records.select_mode') });
   const grid = h('div', { class: 'rc-grid' });
   const state = h('div', null);
@@ -63,7 +67,7 @@ export function mount(el) {
   const filters = h('div', { class: 'rc-fbar' },
     h('div', { class: 'rc-frow' }, h('span', { class: 'flabel' }, t('records.filter_mode')), cWs.el),
     h('div', { class: 'rc-frow' }, h('span', { class: 'flabel' }, t('records.filter_state')), cState.el),
-    h('div', { class: 'rc-frow' }, h('span', { class: 'flabel' }, t('records.filter_mark')), cMark.el, tag));
+    h('div', { class: 'rc-frow' }, h('span', { class: 'flabel' }, t('records.filter_mark')), cMark.el));
   const panel = h('div', { class: 'panel' }, h('div', { class: 'row rc-tools' }, search, bSel, bFile, bClear, status), filters, bulk, grid, state, sentinel.el);
   listBox.append(h('h1', { class: 'vh' }, t('records.history.title')), h('p', { class: 'vs' }, t('records.history.sub')), panel);
   dropZone(root, files);
@@ -82,7 +86,6 @@ export function mount(el) {
     if (filter.state) p.set('state', filter.state);
     if (filter.fav) p.set('fav', '1');
     if (filter.rating) p.set('rating', filter.rating);
-    if (filter.tag) p.set('tag', filter.tag);
     if (filter.q) p.set('q', filter.q);
     if (before) p.set('before', before);
     return `/api/history?${p}`;
@@ -143,10 +146,11 @@ export function mount(el) {
     hoverPlay(e.pic, () => (selecting ? null : cur.final));
     e.tick.addEventListener('change', () => flip(cur, e.tick.checked));
     e.fav = btn(t('records.fav'), { icon: 'star', only: true, onclick: () => change(cur, { fav: !cur.fav }) });
-    e.up = btn(t('records.good'), { icon: 'thumbup', only: true, onclick: () => change(cur, { rating: cur.rating === 'up' ? '' : 'up' }) });
-    e.down = btn(t('records.bad'), { icon: 'thumbdown', only: true, onclick: () => change(cur, { rating: cur.rating === 'down' ? '' : 'down' }) });
+    e.rate = btn(t('records.rate'), { onclick: () => menu(e.rate, [5, 4, 3, 2, 1, 0].map((n) => ({
+      label: n ? t('records.rate_item', { n, word: t(`records.rate_${n}`) }) : t('records.rate_none'),
+      icon: n && n === cur.rating ? 'check' : undefined, disabled: !n && !cur.rating, run: () => change(cur, { rating: n }) }))) });
     e.more = btn(t('records.menu'), { icon: 'more', only: true, onclick: () => menu(e.more, jobMenu(cur, { onCompare: compareWith })) });
-    e.foot.append(e.fav, e.up, e.down, h('span', { class: 'rc-gap' }), e.more);
+    e.foot.append(e.fav, e.rate, h('span', { class: 'rc-gap' }), e.more);
     const card = h('article', { class: 'rc-card' }, e.pic, e.tick, e.cap, e.sub, e.err, e.foot);
     card.rc = e;
     card.set = (r) => { cur = r; };
@@ -174,7 +178,9 @@ export function mount(el) {
     txt(e.err, err);
     e.err.classList.toggle('rc-saved', !row.error);
     show(e.err, !!err);
-    press(e.fav, row.fav); press(e.up, row.rating === 'up'); press(e.down, row.rating === 'down');
+    press(e.fav, row.fav);
+    txt(e.rate, row.rating ? t('records.rate_n', { n: row.rating }) : t('records.rate'));
+    e.rate.classList.toggle('on', !!row.rating);
   }
   function press(b, on) { b.classList.toggle('on', !!on); b.setAttribute('aria-pressed', String(!!on)); }
   function flip(row, on = !ticks.has(row.id)) { if (on) ticks.set(row.id, row); else ticks.delete(row.id); draw(); }
@@ -243,8 +249,8 @@ export function mount(el) {
     if (dead) return;
     cWs.set([{ id: '', label: t('records.all') }, ...WS_LIST.map((id) => ({ id, label: wsName(id) }))], filter.ws);
     cState.set([{ id: '', label: t('records.all') }, ...[...FINISHED].map((id) => ({ id, label: t(`records.state.${id}`) }))], filter.state);
-    cMark.set([{ id: 'fav', label: t('records.fav'), tone: filter.fav ? 'on' : '' }, { id: 'up', label: t('records.good'), tone: filter.rating === 'up' ? 'on' : '' }, { id: 'down', label: t('records.bad'), tone: filter.rating === 'down' ? 'on' : '' }], null);
-    [filter.fav, filter.rating === 'up', filter.rating === 'down'].forEach((on, i) => cMark.el.children[i].setAttribute('aria-pressed', String(on)));
+    cMark.set([{ id: 'fav', label: t('records.fav'), tone: filter.fav ? 'on' : '' }, ...RATES.map((id) => ({ id, label: id === 'none' ? t('records.unrated') : t('records.rate_n', { n: id }), tone: filter.rating === id ? 'on' : '' }))], null);
+    [filter.fav, ...RATES.map((id) => filter.rating === id)].forEach((on, i) => cMark.el.children[i].setAttribute('aria-pressed', String(on)));
     press(bSel, selecting);
     show(bClear, isLocal());
     const filtered = Object.keys(EMPTY).some((k) => filter[k] !== EMPTY[k]);
@@ -257,7 +263,7 @@ export function mount(el) {
     else if (!loaded) state.append(loadingBox());
     else if (!rows.length && !loading) {
       state.append(filtered
-        ? emptyBox('search', t('records.none_filter'), '', btn(t('records.reset_filter'), { onclick: () => { search.value = ''; tag.value = ''; set({ ...EMPTY }); } }))
+        ? emptyBox('search', t('records.none_filter'), '', btn(t('records.reset_filter'), { onclick: () => { search.value = ''; set({ ...EMPTY }); } }))
         : emptyBox('history', t('records.history.empty'), t('records.history.empty_hint'), btn(t('records.go_generate'), { kind: '', onclick: () => openHash('gen', 'multi') })));
     }
     show(sentinel.el, more && !error);
@@ -283,7 +289,7 @@ export function mount(el) {
     }
   }
 
-  const known = (row) => (!filter.ws || row.ws === filter.ws) && (!filter.state || row.state === filter.state) && !filter.q && !filter.tag && !filter.fav && !filter.rating;
+  const known = (row) => (!filter.ws || row.ws === filter.ws) && (!filter.state || row.state === filter.state) && !filter.q && !filter.fav && !filter.rating;
   const offs = [
     events.on('job', (row) => { if (!merge(row) && !ACTIVE.has(row.state) && loaded && known(row)) refresh(); }),
     events.on('job_gone', (d) => { drop(d.id); ticks.delete(d.id); draw(); }),

@@ -14,7 +14,7 @@ import { mountBlockEditor, mountHeaderEditor, mountRaw } from "../films/editor.j
 import { mountMode, mountSettings, mountMedia, panel, reveal } from "../films/setup.js";
 import { mountJoin, mountBar, mountJobLine } from "../films/run.js";
 import { followJob } from "../films/states.js";
-import { ranges } from "../films/doc.js";
+import { ranges, isUnwritten } from "../films/doc.js";
 
 const WS = "md";
 const PANES = ["blocks", "media", "settings"];
@@ -121,7 +121,7 @@ export function mount(el) {
     pane("blocks");
     showView("block");
     s.add(mountJoin(joinBox, { ws: WS }));
-    const go_ = s.add(mountBar(barBox, { ws: WS, reason, title: () => title() }));
+    const go_ = s.add(mountBar(barBox, { ws: WS, reason, title: () => title(), before: md.settle }));
     const jobLine = s.add(mountJobLine(jobline, { ws: WS }));
 
     // newest job of this md
@@ -140,11 +140,13 @@ export function mount(el) {
     s.add(() => { job.end(); if (stage) stage.unmount(); });
 
     const title = () => draft.get(WS).title || (md.getPlan().plan && md.getPlan().plan.doc.title) || draft.get(WS).form.md.name.replace(/\.(md|markdown|txt)$/i, "");
+    /** The errors to repair, and the blocks that only wait for their prompt. */
+    const sorted = (p) => ({ errors: p.doc.errors.filter((x) => !isUnwritten(p.doc, x.block, x.line)), open: p.doc.errors.filter((x) => isUnwritten(p.doc, x.block, x.line)).map((x) => x.block) });
     function reason() {
       const d = draft.get(WS), p = md.getPlan().plan;
       if (d.film.picks && !d.film.picks.length) return t("films.why.none");
       if (p && !p.doc.blocks.length) return t("films.why.no_blocks");
-      if (p && p.doc.errors.length) return t("films.why.md_errors");
+      if (p && p.doc.errors.length) { const x = sorted(p); return x.errors.length ? t("films.why.md_errors") : t("films.why.no_prompt", { list: ranges(x.open) }); }
       return "";
     }
 
@@ -162,9 +164,10 @@ export function mount(el) {
       if (p) {
         const lineOf = (x) => (typeof x === "string" ? Number((/第\s*(\d+)\s*行/.exec(x) || [])[1]) : x.line) || -1;
         const seen = new Set(p.doc.errors.map((x) => x.line || 0));          // the plugin repeats what our own check found on a line
-        const errs = [...p.doc.errors.map((x) => ({ ...x, level: "error" })), ...((p.plugin && p.plugin.errors) || []).filter((x) => !seen.has(lineOf(x))).map((x) => (typeof x === "string" ? { text: s2t(x), level: "error" } : { ...x, level: "error" }))];
+        const { errors, open } = sorted(p), errs = [...errors.map((x) => ({ ...x, level: "error" })), ...((p.plugin && p.plugin.errors) || []).filter((x) => !seen.has(lineOf(x))).map((x) => (typeof x === "string" ? { text: s2t(x), level: "error" } : { ...x, level: "error" }))];
         if (errs.length) list.push(E("section", { class: "panel fm-trouble" }, E("h3", { text: t("films.md.errors") }), findingList(errs, (f) => { if (f.block && blocks) { blocks.select(f.block, true); showView("block"); editor.show(f.block); work.classList.add("detail"); } else showView("raw"); }),
           E("div", { class: "row" }, btn(t("films.md.fix_raw"), () => { showView("raw"); work.classList.add("detail"); }, { ic: "pen" }))));
+        if (open.length) list.push(E("p", { class: "hint", text: t("films.md.no_prompt", { list: ranges(open) }) }));
         const soft = [...p.doc.warnings.map((x) => ({ ...x, level: "warn" })), ...(p.issues || []).filter((x) => !x.block).map((x) => ({ ...x, line: null })), ...((p.plugin && p.plugin.skipped) || []).filter((x) => whole || !/^@relay/.test(typeof x === "string" ? x : x.text || "")).map((x) => ({ text: s2t(typeof x === "string" ? x : x.text), level: "info" }))];
         if (soft.length) list.push(E("details", { class: "panel fm-fold", open: soft.some((x) => x.level === "block") || soft.length < 4 }, E("summary", { text: t("films.md.notes", { n: soft.length }) }), findingList(soft)));
         if (p.plugin && !p.plugin.checked) list.push(hint(t("films.md.not_checked")));

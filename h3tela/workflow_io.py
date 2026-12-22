@@ -23,6 +23,8 @@ OFF = (2, 4)                                             # muted, bypassed: coun
 IN_ORDER, BY_HAND = "顺序生成", "手动设置"
 SEED_MODES = {"randomize": "random", "fixed": "fixed", "increment": "inc", "decrement": "dec"}
 MAX_NODES = 5000
+# what the plugin takes for a key that is missing in a form, where a new draft of ours has another value
+PLUGIN_FORM = {"mode": "replace", "audio": "", "auto_fill": True, "ratio": "auto", "face_blur": "自动"}
 
 # widget names of the nodes, in the order of `widgets_values`
 WIDGETS: dict[str, tuple[str, ...]] = {
@@ -301,6 +303,9 @@ class _Import:
             raise _bad("Studio 節點的設定內容損壞，無法匯入")
         if not form:
             self.warn("Studio 節點沒有保存設定，使用預設值")
+        form = {**PLUGIN_FORM, **{k: v for k, v in form.items() if v is not None}}
+        if form["mode"] not in forms.MODES:
+            form["mode"] = PLUGIN_FORM["mode"]
         self.old_face(form)
         md_part = form.get("md") if isinstance(form.get("md"), dict) else {}
         shot = next((s for s in (self.feeding(studio, "production_shot", kind) for kind in (PACK, SHOTS)) if s), None)
@@ -312,9 +317,7 @@ class _Import:
             if not md_part["text"].strip():
                 self.warn("分鏡提示詞節點讀的是檔案，內容不在工作流裡，請另外載入 md")
         ws = "pack" if shot is not None and shot.kind == PACK else \
-            "md" if str(md_part.get("text") or "").strip() or shot is not None else str(form.get("mode") or "replace")
-        if ws not in forms.WORKSPACES:
-            ws = "multi"
+            "md" if str(md_part.get("text") or "").strip() or shot is not None else form["mode"]
         draft = forms.default_draft(ws)
         draft.update(form=form, must=False, triggers=False)
         self.models(studio, draft)
@@ -339,7 +342,7 @@ class _Import:
             blurred = face.get("mode") == "blur" or str(form.get("face_blur") or "关") != "关"
             form["face"] = {**face, "mode": "white" if blurred else "off"}
             if blurred:
-                self.warn("舊的臉部模糊設定已改成白模")
+                self.warn("舊的面部模糊設定已改成白模")
 
     def models(self, studio: _Node, draft: dict[str, Any]) -> None:
         node = self.feeding(studio, "h3_bundle", MODELS)
@@ -368,8 +371,12 @@ class _Import:
         if "lora_stack" in node.links and not seen:
             self.warn("LoRA 堆疊沒有匯入（節點已停用或不是 FeiHou 的堆疊）")
         unique: dict[str, dict[str, Any]] = {}
-        for row in rows:
-            unique.setdefault(loras.file_key(row["lora"]), row)
+        for row in rows:                                 # a row that is off does not hide a later one that is on
+            key = loras.file_key(row["lora"])
+            if key not in unique or (row["on"] and not unique[key]["on"]):
+                unique[key] = row
+            elif row["on"]:
+                self.warn(f"LoRA 堆疊裡有重複的檔案，只保留第一個：{row['lora']}")
         draft["loras"] = list(unique.values())[:loras.MAX_ROWS]
 
     def seed(self, studio: _Node, draft: dict[str, Any]) -> None:

@@ -20,6 +20,11 @@ def round_frames(count: float) -> int:
     return 17 * max(1, math.ceil((int(round(max(1, count))) - 5) / 17)) + 5
 
 
+def frames_within(count: float) -> int:
+    """Largest 17k+5 that is not above `count`; 0 when `count` is below the shortest length."""
+    return 17 * int((count - 5) // 17) + 5 if count >= MIN_FRAMES else 0
+
+
 def frames_for(seconds: float) -> int:
     """Rendered frames of a length in seconds."""
     return round_frames(float(seconds) * FPS - 0.5)
@@ -84,8 +89,14 @@ def area_guess(side: int) -> tuple[int, int]:
     return _snap32(side * 16 / 9), side
 
 
-def decoded_size(w: int, h: int, size: str = "720P") -> tuple[int, int]:
-    """Size at which a reference video is read; it decides the aspect of an automatic ratio."""
+def decoded_size(w: int, h: int, size: str = "720P", picture_area: float = 0) -> tuple[int, int]:
+    """Size at which a reference video is read; it decides the aspect of an automatic ratio.
+
+    picture_area    pixels of the first picture that is sent, for the card setting "like the picture"
+    """
+    if size == "匹配参考图" and picture_area > 0 and w > 0 and h > 0:
+        scale = min(1.0, math.sqrt(picture_area / (w * h)))
+        return max(32, int(w * scale) // 32 * 32), max(32, int(h * scale) // 32 * 32)
     edge = VIDEO_EDGES.get(size)
     if not edge or w <= 0 or h <= 0 or min(w, h) <= edge:
         return w, h

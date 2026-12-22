@@ -364,7 +364,7 @@ function face(box, b) {
       number(b, { path: "form.face.mask", label: t("gen.face.mask"), min: m().min ?? 60, max: m().max ?? 300, step: 5, int: true, hint: () => t("gen.face.maskNote") }),
       number(b, { path: "form.face.up", label: t("gen.face.up"), min: m().up_min ?? -50, max: m().up_max ?? 50, step: 1, int: true, hint: () => t("gen.face.upNote") }))),
     clip);
-  when(b, more, white);
+  box.append(when(b, more, white));
   let src = "";
   b.add(() => {
     box.hidden = !b.ref;

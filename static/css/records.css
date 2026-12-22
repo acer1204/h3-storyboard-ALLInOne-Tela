@@ -250,8 +250,10 @@ html:has(.rc-view[open]){overflow:hidden}
 }
 @media (pointer:coarse){
   .rc-ibtn{min-width:40px;min-height:40px}
-  .rc-foot2{gap:0;padding:4px}
-  .rc-foot2 .rc-ibtn{flex:1 1 0;min-width:0;padding:4px 0 !important;justify-content:center}
+  .rc details>summary,.rc-det>summary{padding:10px 0}
+  .rc-foot2{gap:0;padding:4px 0}
+  .rc-foot2 .btn:not(.rc-ibtn){padding:4px 8px;margin-left:4px}
+  .rc-foot2 .rc-ibtn{flex:1 1 40px;min-width:36px;padding:4px 0 !important;justify-content:center}
   .rc-cap{padding-top:12px;margin-bottom:-4px;padding-bottom:4px}
   .rc-item .rc-line{gap:4px}
   .rc-play{width:44px;height:44px}
@@ -261,3 +263,22 @@ html:has(.rc-view[open]){overflow:hidden}
 }
 @media (hover:none){.rc-card:hover{transform:none}}
 @media (prefers-reduced-motion:reduce){.rc-card:hover{transform:none}}
+
+/* rating and 模型經驗 */
+.rc-rate{margin:8px 0;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.rc-rate .fchip{min-width:36px;justify-content:center;font-variant-numeric:tabular-nums}
+.rc-rate .fchip.on{background:var(--btn);color:var(--btnfg);border-color:var(--btn)}
+.rc-rword{margin:0 0 0 4px}
+.rc-foot2 .btn.on{color:var(--acc);font-weight:700}
+.xp{max-width:920px}
+.xp-mine{min-height:150px}
+.xp-count{display:block;text-align:right}
+.xp-rules,.xp-others{list-style:none;margin:12px 0 0;padding:0}
+.xp-rules li{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-top:1px solid var(--line)}
+.xp-text{flex:1;min-width:0;overflow-wrap:anywhere;line-height:1.65}
+.xp-from{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:4px}
+.xp-from .hint{margin:0}
+.xp-acts{display:flex;gap:4px;flex:none}
+.xp-others li{padding:7px 0;border-top:1px solid var(--line);line-height:1.6;overflow-wrap:anywhere}
+.xp-switches{display:grid;gap:14px}
+@media (max-width:640px){.xp-rules li{flex-direction:column;gap:6px}}

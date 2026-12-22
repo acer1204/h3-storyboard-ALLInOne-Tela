@@ -22,6 +22,7 @@ SERVICES: list[tuple[str, str]] = [
     ("gate", "h3tela.gate"),
     ("jobs", "h3tela.jobs"),
     ("prompts", "h3tela.prompts.engine"),
+    ("experience", "h3tela.experience"),
     ("packs", "h3tela.packs"),
     ("items", "h3tela.items"),
 ]
@@ -34,6 +35,7 @@ APIS: list[str] = [
     "h3tela.api_jobs",
     "h3tela.api_media",
     "h3tela.api_prompt",
+    "h3tela.api_experience",
     "h3tela.api_films",
 ]
 
@@ -55,6 +57,7 @@ TUNING: dict[str, float] = {
     "llm_total_s": 600.0,
     "job_poll_s": 2.0,
     "refmod_s": 600.0,
+    "experience_s": 20.0,
 }
 
 

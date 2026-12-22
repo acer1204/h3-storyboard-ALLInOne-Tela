@@ -183,7 +183,9 @@ export function findingList(list, onPick) {
   if (!list || !list.length) return null;
   const tone = { block: "e", error: "e", confirm: "w", warn: "w", info: "i" };
   return E("ul", { class: "fm-findings" }, list.map((f) => {
-    const text = (f.block ? t("films.block_n", { n: f.block }) + "：" : "") + (f.line ? t("films.line_n", { n: f.line }) + "：" : "") + (f.text || f.message || f.code || String(f));
+    const own = f.text || f.message || f.code || String(f);
+    const lead = [f.block && t("films.block_n", { n: f.block }), f.line && t("films.line_n", { n: f.line })].filter((x) => x && !own.includes(x));
+    const text = [...lead, own].join("：");
     return E("li", { class: tone[f.level] || "w" }, onPick ? E("button", { type: "button", class: "fm-link", text, on: { click: () => onPick(f) } }) : text);
   }));
 }

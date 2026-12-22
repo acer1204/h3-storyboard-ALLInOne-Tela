@@ -7,16 +7,13 @@ import { s2t } from '../core/s2t.js';
 import { toast, menu, busy } from '../core/ui.js';
 import {
   ACTIVE, FINISHED, btn, chips, txt, show, setBadge, stateText, badgeClass, wsName, jobTitle, setPoster, openViewer, emptyBox, errorBox, loadingBox,
-  openHash, when, num, tookText, downloadLink, canResume, canJoin, issueList, jobPart, stageText, clamp,
+  openHash, when, num, tookText, downloadLink, canResume, canJoin, issueList, jobPart, stageText, clamp, rateBar,
 } from './common.js';
 import {
   run, getJob, rerun, reuse, resume, joinJob, cancelJob, setMeta, removeJobs, useFile, useFrame, copyButton, exportWorkflow, cardLabel, jobMenu,
 } from './actions.js';
 import { loadPlayer, plainPlayer, openCompare } from './compare.js';
 import { pickJob } from './picker.js';
-
-/** Reasons beside the thumbs; stored as plain text. */
-export const TAGS = ['劇情不合理', '動作太小', '動作突兀', '人物或場景跑掉', '畫面模糊', '運鏡怪', '音效或音樂怪'];
 
 export function mountDetail(el, { id, row = null, onChange = () => {}, onGone = () => {} }) {
   let job = null;
@@ -27,6 +24,8 @@ export function mountDetail(el, { id, row = null, onChange = () => {}, onGone = 
   let mode = 'pair';      // pair | white | compare
   let versions = [];
   let group = row && row.group;
+  let unsent = null;      // a note the server does not have yet
+  let sendNote = () => {};
 
   const root = h('div', { class: 'rc-detail' });
   const back = btn(t('records.back'), { icon: 'left', onclick: () => openHash('history') });
@@ -227,6 +226,7 @@ export function mountDetail(el, { id, row = null, onChange = () => {}, onGone = 
     }
     if (canJoin(asRow(job))) acts.append(btn(t('records.join_own'), { icon: 'join', onclick: (e) => busy(e.currentTarget, joinJob(id)) }));
     if (!file && FINISHED.has(job.state)) acts.append(h('span', { class: 'hint' }, none));
+    if (res && res.note) acts.append(h('span', { class: 'hint', role: 'status' }, res.note));
   }
   async function putPlayer(items, lead, gone) {
     const key = playerKey;
@@ -244,29 +244,30 @@ export function mountDetail(el, { id, row = null, onChange = () => {}, onGone = 
   }
 
   function drawReview() {
-    if (review.contains(document.activeElement) && review.childElementCount) return;
+    if ((unsent !== null || review.contains(document.activeElement)) && review.childElementCount) return;
     clear(review);
     const saved = h('small', { class: 'rc-saved', role: 'status' });
     const flash = () => { txt(saved, t('records.saved')); setTimeout(() => txt(saved, ''), 1600); };
-    const push = async (change) => { txt(saved, t('records.saving')); if (await meta(change)) flash(); else txt(saved, t('records.not_saved')); };
+    const push = async (change) => { txt(saved, t('records.saving')); const ok = await meta(change); if (ok) flash(); else txt(saved, t('records.not_saved')); return ok; };
     const fav = btn(t('records.fav'), { icon: 'star', onclick: () => { const on = !job.fav; push({ fav: on }); mark(fav, on); } });
-    const up = btn(t('records.good'), { icon: 'thumbup', onclick: () => rate('up') });
-    const down = btn(t('records.bad'), { icon: 'thumbdown', onclick: () => rate('down') });
     const mark = (b, on) => { b.classList.toggle('on', !!on); b.setAttribute('aria-pressed', String(!!on)); };
-    const rate = (v) => { const next = job.rating === v ? '' : v; push({ rating: next }); mark(up, next === 'up'); mark(down, next === 'down'); };
-    mark(fav, job.fav); mark(up, job.rating === 'up'); mark(down, job.rating === 'down');
-    const tags = h('div', { class: 'rc-chips' });
-    for (const x of [...TAGS, ...(job.tags || []).filter((y) => !TAGS.includes(y))]) {
-      const b = h('button', { type: 'button', class: 'fchip' }, x);
-      mark(b, (job.tags || []).includes(x));
-      b.addEventListener('click', () => { const has2 = (job.tags || []).includes(x); const next = has2 ? job.tags.filter((y) => y !== x) : [...(job.tags || []), x]; mark(b, !has2); push({ tags: next }); });
-      tags.append(b);
-    }
-    const note = h('textarea', { class: 'area rc-text', rows: 2, maxlength: 2000, placeholder: t('records.note_ph'), 'aria-label': t('records.note'), value: job.note || '' });
-    const keep = debounce(() => { if (note.value !== (job.note || '')) push({ note: note.value }); }, 900);
-    note.addEventListener('input', keep);
-    note.addEventListener('blur', () => keep.flush());
-    review.append(h('div', { class: 'rc-line' }, h('h3', null, t('records.review')), h('span', { class: 'rc-gap' }), saved), h('div', { class: 'row' }, fav, up, down), tags, note);
+    mark(fav, job.fav);
+    const stars = rateBar(() => job.rating || 0, (v) => push({ rating: v }));
+    const note = h('textarea', { class: 'area rc-text', rows: 3, maxlength: 2000, placeholder: t('records.note_ph'), 'aria-label': t('records.note'), value: job.note || '' });
+    let going = null;       // the note that is on its way
+    const keep = debounce(async () => {
+      const words = unsent;
+      if (words === null || words === going) return;
+      going = words;
+      const ok = words === (job.note || '') || await push({ note: words });
+      if (going === words) going = null;
+      if (ok && unsent === words) unsent = null;
+    }, 900);
+    sendNote = () => { if (unsent !== null) { keep(); keep.flush(); } };       // also a note whose last save failed
+    note.addEventListener('input', () => { unsent = note.value; keep(); });
+    note.addEventListener('blur', sendNote);
+    review.append(h('div', { class: 'rc-line' }, h('h3', null, t('records.review')), h('span', { class: 'rc-gap' }), saved, fav), stars, note,
+      h('p', { class: 'hint' }, t('records.rate_hint'), ' ', h('a', { href: '#/experience' }, t('records.rate_link'))));
   }
 
   function drawParams() {
@@ -276,7 +277,7 @@ export function mountDetail(el, { id, row = null, onChange = () => {}, onGone = 
     const n = (job.check && job.check.numbers) || {};
     clear(params);
     const add = (label, value, mono) => { if (value !== '' && value != null) params.append(h('span', null, label, h('b', { class: mono ? 'rc-mono' : '' }, String(value)))); };
-    add(t('records.fact.preset'), eff.preset_name || f.preset);
+    add(t('records.fact.preset'), s2t(eff.preset_name || f.preset || ''));
     const film = job.plan && !job.plan.whole && (job.results || []).length > 1 ? job.results.reduce((a, r) => a + (r.seconds || 0), 0) : 0;   // the numbers are those of one block
     add(t('records.fact.seconds'), film ? t('records.sec', { n: num(film, 2) }) : n.seconds ? t('records.sec', { n: num(n.seconds, 2) }) : f.seconds);
     add(t('records.fact.size'), n.size);
@@ -391,6 +392,7 @@ export function mountDetail(el, { id, row = null, onChange = () => {}, onGone = 
   return {
     id,
     unmount() {
+      sendNote();
       dead = true;
       reload.cancel();
       offs.forEach((off) => off && off());

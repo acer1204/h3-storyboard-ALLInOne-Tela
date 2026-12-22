@@ -203,13 +203,17 @@ class Drafts:
             self._app.log.warn(f"parameter set of {ws} cannot be used")
             return draft
 
+    def _fill(self, draft: dict) -> dict:
+        """The page shows the main model that a draft without one would be sent with."""
+        return draft if self._app.catalog is None else self._app.catalog.fill_model(draft)
+
     # -- reading
 
     def get(self, ws: str) -> dict:
         """A copy of `{rev, ts, draft}` with fresh file information."""
         with self._lock:
             doc = copy.deepcopy(self._doc(ws))
-        refresh_cards(self._app, doc["draft"])
+        self._fill(refresh_cards(self._app, doc["draft"]))
         return doc
 
     def all(self) -> dict[str, dict]:
@@ -225,7 +229,7 @@ class Drafts:
         """Saves a normalized draft. `base_rev` None overwrites, another revision is a conflict."""
         with self._lock:
             self._check(ws, base_rev)
-        clean = refresh_cards(self._app, forms.normalize(draft, ws))
+        clean = self._fill(refresh_cards(self._app, forms.normalize(draft, ws)))
         with self._lock:
             self._check(ws, base_rev)
             doc = {"rev": self._doc(ws)["rev"] + 1, "ts": int(time.time() * 1000), "draft": clean}

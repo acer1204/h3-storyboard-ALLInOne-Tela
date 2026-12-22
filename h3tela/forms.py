@@ -229,8 +229,11 @@ def read_number(value: Any, field: str) -> int | float | None:
             value = float(text)
         except ValueError:
             raise _bad(field, f"{label(field)}要是數字") from None
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
-        raise _bad(field, f"{label(field)}要是數字")
+    try:
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+            raise _bad(field, f"{label(field)}要是數字")
+    except OverflowError:                            # a whole number with hundreds of digits
+        raise _bad(field, f"{label(field)}要是數字") from None
     return value
 
 
@@ -577,7 +580,8 @@ def _stamp(given: Any) -> dict[str, Any] | None:
     for key in ("job", "profile", "skill", "version", "mode", "audio", "ratio", "prompt_sha"):
         out[key] = _text(given.get(key), "stamp", "", 200)
     out["remake"] = _bool(given.get("remake"), False, "stamp")
-    out["cards"] = [_text(x, "stamp", "", 200) for x in _list(given.get("cards"), "stamp")[:50]]
+    marks = [_text(x, "stamp", "", 200) for x in _list(given.get("cards"), "stamp")[:50]]
+    out["cards"] = [x for x in marks if re.fullmatch(r"(?:image|video|audio):\d+:[^:]*:[^:]*", x)]
     trim = (_list(given.get("trim"), "stamp") + [0, 0])[:2]
     out["trim"] = [_seconds(trim[0], "stamp"), _seconds(trim[1], "stamp")]
     out["frames"] = max(0, int(read_number(given.get("frames"), "stamp") or 0))
@@ -659,10 +663,18 @@ def tag_of(key: str) -> str:
     return f"<{name} {number}>"
 
 
+_TAG = re.compile(r"<\s*(Picture|Video|Audio)\s*(\d+)\s*>", re.I)
+
+
+def plain_tags(text: str) -> str:
+    """`<picture3>` as `<Picture 3>`: the plugin gives no other spelling the number tela knows the card by."""
+    return _TAG.sub(lambda m: f"<{m[1].capitalize()} {int(m[2])}>", str(text or ""))
+
+
 def tags_in(text: str) -> list[str]:
     """Card keys of the tags a text uses, in order, each once."""
     found: list[str] = []
-    for name, number in re.findall(r"<\s*(Picture|Video|Audio)\s*(\d+)\s*>", str(text or ""), re.I):
+    for name, number in _TAG.findall(str(text or "")):
         key = f"{TAG_KIND[name.capitalize()]}:{int(number)}"
         if key not in found:
             found.append(key)

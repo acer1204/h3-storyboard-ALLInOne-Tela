@@ -30,6 +30,8 @@
 venv\Scripts\python server.py [--bind IP] [--port N] [--config FILE] [--data DIR] [--open] [--version]
 ```
 
+`venv` 由 `start.bat` 在第一次啟動時建立。只用標準函式庫，所以也可以直接用 Python 3.11 以上的 `python server.py`。
+
 按 Ctrl+C 結束。生成中的任務會留在 ComfyUI，下次啟動時自動接回，不會重複送出。
 
 ## 區域網路和它的風險
@@ -38,7 +40,7 @@ venv\Scripts\python server.py [--bind IP] [--port N] [--config FILE] [--data DIR
 
 **本程式沒有密碼。** 開放後，同一個網路上的任何人都能看到你的影片、圖片和提示詞，也能生成和刪除檔案（刪除會先進回收桶）。只在信任的網路使用，不要用路由器轉埠或通道把它放到網際網路。
 
-下列操作只有本機（`http://127.0.0.1:9995/`）能做：修改伺服器設定、停止或下載引擎、讀取資料夾製作包、製作 RefMod、清空歷史、永久刪除。詳細規則見 [使用說明](docs/USAGE.md#區域網路與安全)。
+下列操作只有本機（`http://127.0.0.1:9995/`）能做：修改伺服器設定、停止或下載引擎、讀取資料夾製作包、製作 RefMod、重新讀取 Skills、清空歷史、清理暫存檔、永久刪除。詳細規則見 [使用說明](docs/USAGE.md#區域網路與安全)。
 
 ## 功能
 
@@ -51,7 +53,7 @@ venv\Scripts\python server.py [--bind IP] [--port N] [--config FILE] [--data DIR
 - **任務與歷史**：重新啟動後保留佇列、即時預覽、取消、再來一次、比較、匯出 ComfyUI 工作流
 - **媒體庫**：輸出檔、素材、合併影片、回收桶
 
-單次生成預設以 10 秒（243 影格）為上限，更長時會先詢問。長片請用分窗口、分鏡 md 或製作包。
+單次生成預設以 10 秒（243 幀）為上限，更長時會先詢問。長片請用分窗口、分鏡 md 或製作包。
 
 操作細節見 [docs/USAGE.md](docs/USAGE.md)。
 
@@ -81,7 +83,7 @@ venv\Scripts\python server.py [--bind IP] [--port N] [--config FILE] [--data DIR
 
 在網頁的「系統設定」修改，或把 `config.example.json` 複製成 `config.json` 再編輯。優先順序：命令列 > 環境變數 `H3TELA_<大寫名稱>` > `config.json` > 預設值。全部項目見 [docs/USAGE.md](docs/USAGE.md#設定項目)。
 
-`config.json` 和 `data/` 已排除在 git 之外。LLM 位址和 API key 只存在 `config.json`，不會傳給瀏覽器，也不會寫進記錄檔。
+`config.json`、`data/` 和 `venv/` 已排除在 git 之外。LLM 位址和 API key 只存在 `config.json`，不會傳給瀏覽器，也不會寫進記錄檔。
 
 ## 計畫中
 

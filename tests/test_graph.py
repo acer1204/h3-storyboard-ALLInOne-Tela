@@ -153,6 +153,7 @@ class Graphs(SharedCase):
         cards = self.pair(**{"image:3": self.picture(3)})
         self.build(self.draft("replace", cards=cards, form={
             "prompt": "换掉衣服", "inpaint": {"on": True, "mask": "image:3", "grow": 8, "feather": 12}}))
+        self.assertEqual(self.form["audio"], "none", "the plugin cannot send the source sound here, it is added later")
         self.assertEqual((self.form["inpaint"]["on"], self.form["inpaint"]["mask"], self.form["inpaint"]["grow"]),
                          (True, "image:3", 8))
         self.assertIn(3, self.slots())
@@ -187,6 +188,52 @@ class Graphs(SharedCase):
         self.assertEqual((self.form["preset"], self.form["follow"]), ("remake", True))
         self.assertEqual([self.form[k] for k in ("steps", "cfg", "sampler", "shift_v", "shift_a")], [""] * 5)   # T32
         self.assertNotIn(13, self.slots())
+
+    def test_tags_are_sent_in_the_spelling_of_the_plugin(self) -> None:
+        # the plugin renumbers only `<Picture N>`: another spelling would point to a wrong reference
+        cards = {"image:3": self.picture(3)}
+        form = {"ratio": "16:9", "prompt": "<picture3> 走路"}
+        self.build(self.draft("multi", cards=cards, form=form))
+        self.assertEqual(self.form["prompt"], "<Picture 3> 走路")
+        text = md_text({"range": "0-3", "prompt": "< Picture 3 > 走路"}, "3-6", header="@aspect 16:9")
+        built = self.build(self.md_draft(text, cards=cards, form={"md": {"edits": {"2": "<PICTURE 3> 坐下"}}}))
+        self.assertIn("\n<Picture 3> 走路", built.md_text)
+        self.assertEqual(self.form["md"]["edits"], {"2": "<Picture 3> 坐下"})
+
+    def test_no_cfg_with_the_windows_of_a_segment(self) -> None:
+        # with a CFG above 1 the plugin adds its own negative prompt, which windows from @segment leave in the request
+        text = md_text({"range": "0-10", "keys": ["@segment context,window=124,overlap=39"]}, header="@aspect 16:9")
+        self.build(self.md_draft(text, cards=self.pair(), form={"cfg": 3, "neg": "bad", "auto_fill": True}))
+        self.assertEqual((self.form["cfg"], self.form["neg"]), ("", ""))
+
+    def test_main_model_of_a_draft_without_one(self) -> None:
+        ref, fl, remake, other = self.fake.checkpoints[:4]
+        remix = "MiniMax H3\\FeiHou_MiniMax-H3_Remix_Animate_v2_pruned.safetensors"
+        catalog, known = self.app.catalog, list(self.fake.checkpoints)
+        self.addCleanup(catalog.refresh)
+        self.addCleanup(self.fake.checkpoints.__setitem__, slice(None), known)
+
+        def offer(*names: str) -> None:
+            self.fake.checkpoints[:] = names
+            catalog.refresh()
+
+        offer(other, remake, fl, ref, remix)
+        self.assertEqual([catalog.default_checkpoint(m) for m in ("multi", "replace", "fl", "t2v")], [remix] * 4,
+                         "the author's model in every mode")
+        self.assertEqual({d["models"]["checkpoint"] for d in catalog.answer()["defaults"].values()}, {remix})
+        offer(other, remake, fl, ref)
+        self.assertEqual([catalog.default_checkpoint(m) for m in ("multi", "replace", "fl", "t2v")], [ref, ref, fl, fl])
+        offer(other, remake, "MiniMax H3\\hybrid_fl2va_ref2va_pruned.safetensors", ref)
+        self.assertEqual([catalog.default_checkpoint(m) for m in ("replace", "t2v")],
+                         [ref, "MiniMax H3\\hybrid_fl2va_ref2va_pruned.safetensors"])
+        offer(remake, ref, other)
+        self.assertEqual([catalog.default_checkpoint(m) for m in ("fl", "t2v")], ["", ref])
+        offer(remix, *known)
+        self.build(self.draft("replace", cards=self.pair(), models={"checkpoint": ""}))
+        self.assertEqual(self.models["checkpoint"], remix)
+        self.assertNotIn("family_mismatch", self.issues)
+        self.build(self.draft("replace", cards=self.pair(), models={"checkpoint": other}))
+        self.assertEqual(self.models["checkpoint"], other, "a choice of the user stays")
 
     def test_the_form_is_complete_and_blanks_are_strings(self) -> None:
         self.build(self.t2v())

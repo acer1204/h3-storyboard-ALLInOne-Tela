@@ -330,9 +330,11 @@
   .g-ib{width:40px;height:40px}
   .g-seg.wrap>button,.g-stagetabs>button,.g-views>button,.g-chip{min-height:40px}
   .g-seek{height:40px}
-  .g-slot .sx{width:28px;height:28px}
+  .g-slot .sx{top:0;right:0;width:40px;height:40px}
   .g-tlnum .inp{width:84px;min-height:40px}
+  .g-seed{grid-template-columns:minmax(0,1fr) 40px}
   .g-seed>.btn{height:40px}
+  .g-vrow:not(.has) .g-slot{height:44px}
   .g-handle{width:18px}
   .g-handle.a{margin-left:-18px}
   .g-handle::after{left:8px}

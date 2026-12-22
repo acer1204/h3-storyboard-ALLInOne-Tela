@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from .validate import SIX, THREE, join_fields, split_fields
+from .validate import SIX, THREE, head_time, join_fields, split_fields
 
 FPS = 24
 SEP = "\n\n||\n\n"
@@ -13,7 +13,6 @@ SHORT_S = 0.3               # a repeat shorter than this needs no carry-on shot
 
 _PART = re.compile(r"\s\|\|\s")
 _HEAD = re.compile(r"\[Shot\s*(\d+)\]", re.I)
-_AT = re.compile(r"\s*[,，]?\s*(?:At|在)?\s*(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\s*(?:秒|时)?\s*[,，、:：]?\s*", re.I)
 _FROM_TO = re.compile(r"\s*[(（]?\s*(\d+(?:\.\d+)?)\s*[-–—~至到]\s*(\d+(?:\.\d+)?)\s*(?:秒|s\b|seconds?\b)\s*[)）]?\s*[,，、:：]?\s*", re.I)
 _TIMED = re.compile(r"^[ \t]*\[(\d{1,2}):(\d{2}(?:[.:]\d{1,3})?)\s*[-–—~]\s*(\d{1,2}):(\d{2}(?:[.:]\d{1,3})?)\][ \t]*")
 _APPEARS = re.compile(r"\s*[(（]appears in ([^)）\n]*)[)）]", re.I)
@@ -66,15 +65,13 @@ def _shots(body: str, total: float) -> tuple[str, list[dict[str, Any]], bool]:
     shots: list[dict[str, Any]] = []
     for i, m in enumerate(heads):
         text = body[m.end():heads[i + 1].start() if i + 1 < len(heads) else len(body)]
-        at = None
+        at, end = None, 0
         t = _FROM_TO.match(text)
         if t:
-            at = float(t.group(1))
-        else:
-            t = _AT.match(text)
-            if t:
-                at = int(t.group(1)) * 60 + int(t.group(2)) + int(((t.group(3) or "") + "000")[:3]) / 1000
-        shots.append({"number": int(m.group(1)), "at": at, "text": (text[t.end():] if t else text).strip(" \t,，\n")})
+            at, end = float(t.group(1)), t.end()
+        elif time := head_time(text):
+            at, end = time[0] / 1000, time[1]
+        shots.append({"number": int(m.group(1)), "at": at, "text": text[end:].strip(" \t,，\n")})
     guessed = False
     if shots:
         shots[0]["at"] = 0.0

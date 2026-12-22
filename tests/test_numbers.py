@@ -65,6 +65,12 @@ class Numbers(unittest.TestCase):
         self.assertEqual(size("auto", 736, 0, 0, 16 / 9, "replace"), (1312, 736))
         self.assertIsNone(size("auto", 736, 0, 0, None, "fl"))
 
+    def test_a_video_read_at_the_size_of_the_picture(self) -> None:
+        size = self.n.decoded_size
+        self.assertEqual(size(1920, 1080, "匹配参考图", 832 * 1248), (1344, 736))
+        self.assertEqual(size(640, 360, "匹配参考图", 4096 * 4096), (640, 352), "never larger than the file")
+        self.assertEqual(size(1920, 1080, "匹配参考图"), (1920, 1080), "no picture: as it is")
+
     def test_nearest_ratio(self) -> None:
         near = self.n.nearest_ratio
         self.assertEqual([near(720, 1280), near(1280, 720), near(1000, 1000), near(1024, 768), near(2560, 1080),

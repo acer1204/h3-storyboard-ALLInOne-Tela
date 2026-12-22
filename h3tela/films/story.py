@@ -28,7 +28,9 @@ JOIN, CUT = "接续", "硬切"
 _JOIN_WORDS = {"接续", "接續", "续接", "连续", "無縫", "无缝", "continue"}
 
 _QUOTES = re.compile(r"「([^「」]{1,500})」|『([^『』]{1,500})』|“([^“”]{1,500})”|\"([^\"\n]{1,500})\"")
-_SCRIPT_LINE = re.compile(r"\s*([^\s：:，。！？,.!?「」“”()（）\[\]【】]{1,12})\s*(?:[（(][^（）()]{0,40}[）)])?\s*[：:]\s*(\S.*)")
+_SCRIPT_LINE = re.compile(r"\s*([^\s：:，。！？,.!?「」“”()（）\[\]【】]{1,12})\s*(?:[（(][^（）()]{0,40}[）)])?\s*[：:](?!//)\s*(\S.*)")
+_NEXT_SPEAKER = re.compile(r"(?:^|[\s。！？!?」』”\"])([^\s：:，。！？,.!?「」“”()（）\[\]【】]{1,12})\s*(?:[（(][^（）()]{0,40}[）)])?\s*[：:]\s*$")
+_STAGE = re.compile(r"^(?:\s*[（(][^（）()]*[）)])+\s*|\s*(?:[（(][^（）()]*[）)]\s*)+$")      # （低聲）, （轉身離開）
 _SPOKEN_BEFORE = re.compile(r"(?:[：:，,]|[說说道問问喊叫答吼罵骂講讲念唸嘆叹笑哭回喃])\s*$")
 _SENTENCE = re.compile(r"[，。！？…,!?~～、—]")
 _NO_SPEAKER = {"場景", "场景", "時間", "时间", "地點", "地点", "人物", "角色", "鏡頭", "镜头", "畫面", "画面", "音樂", "音乐", "音效", "字幕",
@@ -70,25 +72,35 @@ def paragraphs(text: str) -> list[str]:
 def find_lines(pieces: list[str]) -> list[dict[str, Any]]:
     """Dialogue that the story spells out: `名字：台詞` and quoted speech. `{source, speaker, text}` in order."""
     out: list[dict[str, Any]] = []
+    is_name = lambda name: name not in _NO_SPEAKER and not name[-1:].isdigit() and not _SPOKEN_BEFORE.search(name)  # noqa: E731
     for number, piece in enumerate(pieces, 1):
         script = _SCRIPT_LINE.fullmatch(piece)
-        if script and script.group(1) not in _NO_SPEAKER and not script.group(1)[-1:].isdigit() \
-                and not _SPOKEN_BEFORE.search(script.group(1)):
-            spoken = script.group(2).strip()
-            quoted = _QUOTES.fullmatch(spoken)
-            out.append({"source": number, "speaker": script.group(1),
-                        "text": next(g for g in quoted.groups() if g) if quoted else spoken})
-            continue
+        speaker = script.group(1) if script and is_name(script.group(1)) else ""
+        if script and speaker:
+            spoken = _STAGE.sub("", script.group(2)).strip()
+            if not _QUOTES.match(spoken):
+                if spoken:
+                    out.append({"source": number, "speaker": speaker, "text": spoken})
+                continue
+        end = 0
         for match in _QUOTES.finditer(piece):
             text = next(group for group in match.groups() if group).strip()
+            between, end = piece[end:match.start()], match.end()
+            named = _NEXT_SPEAKER.search(between)
+            if named and is_name(named.group(1)):
+                speaker = named.group(1)
+            elif between.strip():                                     # after a narration anybody may speak
+                speaker = ""
             # a quoted name or term is no speech
-            if text and (_SPOKEN_BEFORE.search(piece[:match.start()]) or _SENTENCE.search(text)):
-                out.append({"source": number, "speaker": "", "text": text})
+            if text and (speaker or _SPOKEN_BEFORE.search(piece[:match.start()]) or _SENTENCE.search(text)):
+                out.append({"source": number, "speaker": speaker, "text": text})
     return out
 
 
 def _same(text: str) -> str:
-    return re.sub(r"[\W_]+", "", text).casefold()
+    from ..prompts.hans import to_hans
+
+    return re.sub(r"[\W_]+", "", to_hans(text)).casefold()
 
 
 def _language(text: str) -> str:
@@ -141,7 +153,7 @@ def _choices(ctx: Any, film: dict[str, Any], pieces: list[str]) -> dict[str, str
     ids = {key: tuple(row["id"] for row in known[key] if row["id"] != "custom") for key in open_}
     lists = "\n".join(f"{key}: " + "；".join(f"{row['id']}＝{to_hans(row['name'])}（{to_hans(row['hint'])}）"
                                               for row in known[key] if row["id"] != "custom") for key in open_)
-    story = "\n".join(pieces)[:4000]
+    story = to_hans("\n".join(pieces)[:4000])
 
     def pick() -> dict[str, str]:
         answer = ctx.llm_json("A0", mdfilm.JSON_ADAPTER + "\n\n=== OUTPUT ===\n为这个故事选最合适的一项，只输出一个 JSON 对象，值只能是列出的 id。",
@@ -150,6 +162,13 @@ def _choices(ctx: Any, film: dict[str, Any], pieces: list[str]) -> dict[str, str
         return {key: answer.get(key) if answer.get(key) in ids[key] else ids[key][0] for key in open_}
 
     return {**chosen, **ctx.step("choices", [ids, story], pick, "選擇風格")}
+
+
+def _learned(ctx: Any) -> str:
+    """模型經驗 for the script and the shot list. Not part of a step's key: an answer the user confirmed stays."""
+    service = ctx.app.experience
+    text = service.block(ctx.draft["ws"])[0] if service is not None else ""
+    return "\n\n" + text if text else ""
 
 
 def _choice_facts(app: Any, film: dict[str, Any], chosen: dict[str, str], keys: tuple[str, ...]) -> list[str]:
@@ -161,7 +180,7 @@ def _choice_facts(app: Any, film: dict[str, Any], chosen: dict[str, str], keys: 
     for key in keys:
         custom = film["custom"].get(key) if chosen[key] == "custom" else None
         name = custom["label"] if custom else next((r["name"] for r in known.get(key, []) if r["id"] == chosen[key]), chosen[key])
-        out.append(f"{names[key]}: {to_hans(text_of(name, 80))}" + (f"（{text_of(custom['detail'], 2000)}）" if custom else ""))
+        out.append(to_hans(f"{names[key]}: {text_of(name, 80)}" + (f"（{text_of(custom['detail'], 2000)}）" if custom else "")))
     return out
 
 
@@ -307,7 +326,7 @@ def _write_script(ctx: Any, film: dict[str, Any], chosen: dict[str, str], pieces
 
     given = find_lines(pieces) if film["dialogue"] != "none" else []
     if film["dialogue"] == "locked" and not given:
-        ctx.warn("故事裡沒有找到台詞，這部片不會有對白。要讓 AI 寫台詞，請把台詞改成「自由」")
+        ctx.warn("故事裡沒有找到台詞，這部片不會有對白。要讓 AI 寫台詞，請把台詞改成「可改寫」")
     style = "" if "style" in film["auto"] else film["style"]
     action = bool(style) or chosen["narrative"] == "action"
     styles = ctx.app.prompts.registry.choices().get("style", [])
@@ -340,11 +359,12 @@ def _write_script(ctx: Any, film: dict[str, Any], chosen: dict[str, str], pieces
         if mine:
             facts.append("台词代号:\n" + "\n".join(f"{{{{T{n}}}}} 段落 {line['source'] - a}{' ' + line['speaker'] if line['speaker'] else ''}"
                                                    f"：{line['text']}" for n, line in enumerate(mine, 1)))
-        text = "\n".join(facts) + "\n\n故事（方括号里是段落编号）:\n" + "\n".join(f"[{n}] {p}" for n, p in enumerate(pieces[a:b], 1))
+        text = to_hans("\n".join(facts) + "\n\n故事（方括号里是段落编号）:\n"
+                       + "\n".join(f"[{n}] {p}" for n, p in enumerate(pieces[a:b], 1)))
         ctx.progress("撰寫劇本", number - 1, len(chapters))
         # every chapter is a step of its own, so that a restart does not begin again with the first
         script, found = ctx.step(f"script:{number}", [message, text], lambda: mdfilm.best_of(
-            lambda note: ctx.llm_json("A", message, [text] + ([note] if note else []), SCRIPT_SCHEMA, temperature=0.6, max_tokens=4000),
+            lambda note: ctx.llm_json("A", message + _learned(ctx), [text] + ([note] if note else []), SCRIPT_SCHEMA, temperature=0.6, max_tokens=4000),
             lambda raw: clean_script(raw, mine, b - a, cards, film["dialogue"])), "撰寫劇本")
         mark = f"第 {number} 部分（段落從故事第 {a + 1} 段起算）：" if len(chapters) > 1 else ""
         issues += [{**f, "text": mark + f["text"]} for f in found]
@@ -567,6 +587,8 @@ def shot_notes(shots: list[dict[str, Any]], target: float) -> list[dict[str, Any
 def _write_shots(ctx: Any, film: dict[str, Any], chosen: dict[str, str], script: dict[str, Any], pictures: mdfilm.Pictures
                  ) -> dict[str, Any]:
     """Call B for every group of scenes. `{shots, issues}`"""
+    from ..prompts.hans import to_hans
+
     cards = set(pictures.cards)
     lines = dict(enumerate(script_lines(script), 1))
     groups = plan_groups(script, film["seconds"], film["shots"])
@@ -593,11 +615,11 @@ def _write_shots(ctx: Any, film: dict[str, Any], chosen: dict[str, str], script:
             facts.append(f"\n场次 {scene['id']}，地点 {scene['place'] or '未定'}：{scene['summary']}")
             facts += [f"- {beat['who'] or '画面'}：{beat['do']}" + (f" 台词 {{{{T{beat['t']}}}}}「{beat['line']}」" if beat["t"] else "")
                       for beat in scene["beats"]]
-        text = "\n".join(facts)
+        text = to_hans("\n".join(facts))
         ctx.progress("安排分鏡", number - 1, len(groups))
         names = [scene["id"] for scene in group["scenes"]]
         some, found = ctx.step(f"shots:{number}", [message, text], lambda: mdfilm.best_of(
-            lambda note: ctx.llm_json("B", message, [text] + ([note] if note else []), SHOT_SCHEMA, temperature=0.5, max_tokens=4000),
+            lambda note: ctx.llm_json("B", message + _learned(ctx), [text] + ([note] if note else []), SHOT_SCHEMA, temperature=0.5, max_tokens=4000),
             lambda raw: clean_shots(raw, script, cards, mine, names)), "安排分鏡")
         if not some:
             raise ApiError(502, "llm_error", "AI 沒有排出可以用的分鏡，請再試一次或換一個模型")
@@ -668,6 +690,8 @@ def shot_spec(ctx: Any, film: dict[str, Any], chosen: dict[str, str], script: di
               number: int, pictures: mdfilm.Pictures, aspect: str, ids: dict[str, str]) -> Any:
     """Everything the writer needs for one shot; it never sees another one."""
     from ..prompts.engine import Spec
+    from ..prompts.hans import to_hans
+    from ..prompts.validate import line_text
 
     shot = shots[number - 1]
     scene = next((s for s in script["scenes"] if s["id"] == shot["scene"]), None)
@@ -717,8 +741,10 @@ def shot_spec(ctx: Any, film: dict[str, Any], chosen: dict[str, str], script: di
             facts.append(f"{name}: {shot[key]}")
         elif key == "music":
             facts.append("配乐: 没有")
-    for line in lines:
-        facts.append(f"台词: {{{{{line['id']}}}}} = {line['name']} ({line['sx']})：「{line['text']}」（约 {_say_seconds(line['text']):.1f} 秒）")
+    facts = [to_hans(fact) for fact in facts]
+    for line in lines:                                                # a line in another language stays as it is
+        facts.append(f"台词: {{{{{line['id']}}}}} = {to_hans(line['name'])} ({line['sx']})：「{line_text(line)}」"
+                     f"（约 {_say_seconds(line['text']):.1f} 秒）")
     values = {"dr.visual": chosen["visual"]}
     extra: list[str] = []
     style = "" if scene is None or not scene["has_action"] else scene["action_style"]
