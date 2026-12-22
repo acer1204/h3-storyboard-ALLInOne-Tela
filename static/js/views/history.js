@@ -6,7 +6,7 @@ import { h, clear, keyed, debounce } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { toast, menu, busy } from '../core/ui.js';
 import {
-  ACTIVE, FINISHED, btn, chips, txt, show, badgeClass, stateText, wsName, jobTitle, sizeText, setPoster, hoverPlay, posterClicks, openViewer,
+  ACTIVE, FINISHED, btn, chips, txt, show, badgeClass, stateText, wsName, jobWs, jobWsName, jobTitle, fileTitle, learn, onNames, sizeText, setPoster, hoverPlay, posterClicks, openViewer,
   emptyBox, errorBox, loadingBox, openHash, when, moreRow, dropZone, chooseFiles, isLocal, fail, routeArg, WS_LIST,
 } from '../records/common.js';
 import { run, jobMenu, removeJobs, setMeta, clearHistory, importWorkflow, rerun, getJob } from '../records/actions.js';
@@ -17,6 +17,7 @@ import { mountDetail } from '../records/detail.js';
 const KEY = 'h3tela.histFilter';
 const EMPTY = { ws: '', state: '', fav: false, rating: '', q: '' };
 
+const FILMS = ['md', 'story', 'rfilm'];              // all three are md for the server
 const RATES = ['4-5', '3', '1-2', 'none'];
 
 function loadFilter() {
@@ -42,6 +43,7 @@ export function mount(el) {
   let error = null;
   let loaded = false;
   let turn = 0;
+  let cursor = '';        // created of the last row the server gave
   let selecting = false;
   let dead = false;
   let detail = null;
@@ -80,9 +82,10 @@ export function mount(el) {
   }
   search.addEventListener('input', debounce(() => set({ q: search.value.trim() }), 300));
 
+  const wsAsked = () => (FILMS.includes(filter.ws) ? 'md' : filter.ws);
   function query(before) {
     const p = new URLSearchParams({ limit: '60' });
-    if (filter.ws) p.set('ws', filter.ws);
+    if (filter.ws) p.set('ws', wsAsked());
     if (filter.state) p.set('state', filter.state);
     if (filter.fav) p.set('fav', '1');
     if (filter.rating) p.set('rating', filter.rating);
@@ -98,11 +101,20 @@ export function mount(el) {
     error = null;
     if (fresh) { more = false; draw(); }
     try {
-      const last = rows[rows.length - 1];
-      const res = await get(query(!fresh && last ? last.created : ''));
-      if (mine !== turn || dead) return;
-      if (fresh) rows = res.rows;
-      else { const have = new Set(rows.map((r) => r.id)); rows = rows.concat(res.rows.filter((r) => !have.has(r.id))); }
+      const own = filter.ws;
+      const got = [];
+      let at = fresh ? '' : cursor;
+      let res;
+      do {
+        res = await get(query(at));
+        if (FILMS.includes(own)) await Promise.all(res.rows.map(learn));
+        if (mine !== turn || dead) return;
+        got.push(...res.rows.filter((r) => !own || jobWs(r) === own));
+        if (res.rows.length) at = res.rows[res.rows.length - 1].created;
+      } while (res.more && res.rows.length && got.length < 12);
+      cursor = at;
+      if (fresh) rows = got;
+      else { const have = new Set(rows.map((r) => r.id)); rows = rows.concat(got.filter((r) => !have.has(r.id))); }
       more = !!res.more && res.rows.length > 0;
       loaded = true;
     } catch (e) {
@@ -137,7 +149,7 @@ export function mount(el) {
       cap: h('a', { class: 'rc-cap' }), sub: h('div', { class: 'rc-cap2' }), err: h('div', { class: 'rc-err' }), foot: h('div', { class: 'rc-foot2' }),
     };
     const open = () => { if (selecting) flip(cur); else openHash('history', cur.id); };
-    const play = (full) => { if (!selecting && cur.final) openViewer([{ file: cur.final, title: jobTitle(cur), sub: sizeText(cur).join(' · '), name: `${jobTitle(cur)}.mp4` }], 0, { fullscreen: full }); };
+    const play = (full) => { if (!selecting && cur.final) openViewer([{ file: cur.final, title: jobTitle(cur), sub: sizeText(cur).join(' · '), name: `${fileTitle(cur)}.mp4` }], 0, { fullscreen: full }); };
     e.play = btn(t('records.play'), { icon: 'play', only: true, kind: '', onclick: () => play(false) });
     e.play.classList.add('rc-play');
     e.pic.append(e.tag, e.dot, e.vers, e.marks, e.play);
@@ -161,7 +173,7 @@ export function mount(el) {
     card.set(row);
     setPoster(e.pic, row.thumb || row.final, {});
     e.pic.setAttribute('aria-label', jobTitle(row));
-    txt(e.tag, wsName(row.ws));
+    txt(e.tag, jobWsName(row));
     e.dot.className = `rc-dot ${badgeClass(row)}`;
     e.dot.title = stateText(row);
     show(e.vers, row.versions > 1);
@@ -181,12 +193,19 @@ export function mount(el) {
     press(e.fav, row.fav);
     txt(e.rate, row.rating ? t('records.rate_n', { n: row.rating }) : t('records.rate'));
     e.rate.classList.toggle('on', !!row.rating);
+    show(e.rate, !!row.final || !!row.rating);
   }
   function press(b, on) { b.classList.toggle('on', !!on); b.setAttribute('aria-pressed', String(!!on)); }
   function flip(row, on = !ticks.has(row.id)) { if (on) ticks.set(row.id, row); else ticks.delete(row.id); draw(); }
   async function change(row, what) {
     const res = await setMeta(row.id, what);
     if (res) merge(res);
+    if (res && what.rating) askWhy(row.id, what.rating);
+  }
+  /** A rating without a note teaches the AI nothing. */
+  async function askWhy(id, n) {
+    const job = await getJob(id).catch(() => null);
+    if (job && !(job.note || '').trim()) toast(t('records.rate_why', { n }), { kind: 'ok', action: { label: t('records.rate_write'), run: () => openHash('history', id) } });
   }
   function merge(row) {
     const i = rows.findIndex((r) => r.id === row.id);
@@ -289,13 +308,13 @@ export function mount(el) {
     }
   }
 
-  const known = (row) => (!filter.ws || row.ws === filter.ws) && (!filter.state || row.state === filter.state) && !filter.q && !filter.fav && !filter.rating;
+  const known = (row) => (!filter.ws || row.ws === wsAsked()) && (!filter.state || row.state === filter.state) && !filter.q && !filter.fav && !filter.rating;
   const offs = [
     events.on('job', (row) => { if (!merge(row) && !ACTIVE.has(row.state) && loaded && known(row)) refresh(); }),
     events.on('job_gone', (d) => { drop(d.id); ticks.delete(d.id); draw(); }),
     events.on('trash', () => { if (loaded) refresh(); }),
     events.onReset(() => load(true)),
-    son('about', draw),
+    son('about', draw), onNames(draw),
   ];
   draw();
   route();

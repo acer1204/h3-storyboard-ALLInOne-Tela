@@ -25,7 +25,7 @@ _PRESET_FACTS = {"remake": ("Remake", 6, ""), "pika6": ("Pika Flex", 6, "pika"),
                  "std25": ("25", 25, ""), "default": ("tela", 0, "")}
 REASONS = {
     "mask": "遮罩，不當參考圖", "control": "ControlNet 控制素材，不當參考", "canvas": "局部重繪的底片，不當參考影片",
-    "remake_audio": "Remake 不使用音訊", "remake_video": "Remake 只用影片 1", "fl": "首尾幀模式只送選中的圖片",
+    "remake_audio": "Remake 不使用音訊", "remake_video": "Remake 只用影片 1", "fl": "沒有選為首幀或尾幀",
     "t2v": "文生影片不送素材", "blocks": "選取的分鏡都沒有用到", "pack": "製作包使用自己的素材",
 }
 
@@ -204,9 +204,9 @@ def _audio_of(plan: Plan, mode: str, wanted: str, written: list[str]) -> tuple[s
     if guide and len(videos) > 1 and not audios:
         return "generate", "有多段參考影片，不知道要用哪一段的聲音，改為生成聲音"
     if not guide and not audios:
-        return "generate", "沒有影片 1 也沒有音訊，沒有原聲可用，改為生成聲音"
+        return "generate", "沒有影片 1 也沒有音訊，聲音由模型生成"
     if silent and not audios:
-        return "generate", "影片 1 沒有聲音，改為生成聲音"
+        return "generate", "影片 1 沒有聲音，由模型生成"
     if plan.form["inpaint"]["on"] and silent:
         return "generate", "局部重繪的底片沒有聲音，改為生成聲音"
     if plan.form["inpaint"]["on"] and plan.kind == "whole":

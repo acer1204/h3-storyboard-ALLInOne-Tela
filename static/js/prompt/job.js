@@ -31,7 +31,7 @@ export async function startPromptJob(kind, ws, { card = null } = {}) {
     return id;
   } catch (e) {
     const setup = e.code === "llm_unset" || e.code === "skills_missing";
-    toast(errText(e), { kind: "error", action: setup ? { label: t("prompt.toSettings"), run: () => go("settings") } : undefined });
+    toast(errText(e), { kind: "error", action: setup ? { label: t("prompt.toSettings"), run: () => go("settings", { sub: "service" }) } : undefined });
     return "";
   }
 }
@@ -100,7 +100,7 @@ export function patchChanges(draft, patch) {
   const add = (p, from, to) => {
     if (JSON.stringify(from) !== JSON.stringify(to)) out.push({ path: p, label: has(`prompt.f.${p}`) ? t(`prompt.f.${p}`) : p, from: show(p, from), to: show(p, to) });
   };
-  for (const [p, v] of Object.entries(flat(patch.form))) if (p !== "prompt" && !p.startsWith("looks")) add(p, dig(draft.form, p), v);
+  for (const [p, v] of Object.entries(flat(patch.form))) if (!["prompt", "auto_fill", "fill_lang"].includes(p) && !p.startsWith("looks")) add(p, dig(draft.form, p), v);
   for (const [key, change] of Object.entries(patch.cards || {})) {
     if (change?.trim) add("trim", draft.cards[key]?.trim || [0, 0], change.trim);
   }
@@ -109,11 +109,12 @@ export function patchChanges(draft, patch) {
 }
 
 /**
- * mountPromptJob(el, {id, apply, onApply, onClose, onState})
+ * mountPromptJob(el, {id, apply, auto, onApply, onClose, onState})
  * apply: show 套用 (default for `single`). Film pipelines show their own confirm pages for `ask`.
+ * auto(): true when the finished text may go into the prompt box without a click; asked once.
  */
-export function mountPromptJob(el, { id, apply = null, onApply, onClose, onState } = {}) {
-  let job = null, patch = null, patchRev = -1, gone = false, zh = false;
+export function mountPromptJob(el, { id, apply = null, auto = null, onApply, onClose, onState } = {}) {
+  let job = null, patch = null, patchRev = -1, gone = false, zh = false, done = null, using = false;
   const bodies = new Map();                 // unit number -> controls of its open body
   const opened = new Map();                 // unit number -> open by the user (true, false)
 
@@ -134,7 +135,7 @@ export function mountPromptJob(el, { id, apply = null, onApply, onClose, onState
   const more = h("details", { class: "pr-more" }, h("summary", null, t("prompt.job.details")), info);
   const box = h("div", { class: "pr-job", "data-job": id },
     h("div", { class: "row pr-job-head" }, badge, step, time, h("span", { class: "pr-grow" }), zhB, stopB, goOn, onClose ? closeB : null),
-    bar, notes, asks, units, foot, more);
+    bar, notes, asks, foot, units, more);
   el.append(box);
 
   const applyOn = () => (apply === null ? job.kind === "single" : apply);
@@ -157,7 +158,7 @@ export function mountPromptJob(el, { id, apply = null, onApply, onClose, onState
     stopB.hidden = !(isActive(s) || s === "needs_input");
     goOn.hidden = !(s === "error" || s === "canceled");
     closeB.disabled = isActive(s);
-    zhB.hidden = !job.units.some((u) => u.prompt);
+    zhB.hidden = inBox() || !job.units.some((u) => u.prompt);
     zhB.setAttribute("aria-pressed", String(zh));
     relabel(zhB, t(zh ? "prompt.zh.hide" : "prompt.zh.show"));
     bar.hidden = !isActive(s);
@@ -229,7 +230,8 @@ export function mountPromptJob(el, { id, apply = null, onApply, onClose, onState
   }
 
   // ---- units ----
-  const isOpen = (u) => opened.get(u.n) ?? (job.units.length <= 4 ? !!u.prompt : u.state === "fail");
+  const inBox = () => applyOn() && draftOf.get(wsOf()).stamp?.job === id;     // the same text twice on one page confuses
+  const isOpen = (u) => opened.get(u.n) ?? (!inBox() && job.units.length <= 4 ? !!u.prompt : u.state === "fail");
 
   function makeUnit(u) {
     const title = h("button", { type: "button", class: "pr-u-title", "aria-expanded": "false" });
@@ -248,7 +250,7 @@ export function mountPromptJob(el, { id, apply = null, onApply, onClose, onState
     title.setAttribute("aria-expanded", String(open));
     title.disabled = !full;
     title.append(h("span", { class: `badge ${UNIT_BADGE[u.state] || "b-mut"}` }, t(`prompt.ustate.${u.state}`)),
-      h("span", { class: "pr-u-name" }, u.title ? s2t(u.title) : t(job.kind === "single" ? (job.units.length > 1 ? "prompt.unit.part" : "prompt.title") : "prompt.unit.block", { n: u.n })),
+      h("span", { class: "pr-u-name" }, u.title ? s2t(u.title) : t(job.kind === "single" ? (job.units.length > 1 ? "prompt.unit.part" : "prompt.unit.one") : "prompt.unit.block", { n: u.n })),
       h("span", { class: "hint pr-num" }, [u.seconds ? t("prompt.unit.length", { t: fmtDur(u.seconds) }) : "", u.tries > 1 ? t("prompt.unit.tries", { n: u.tries }) : "", u.edited ? t("prompt.unit.edited") : "",
         u.errors.length ? t("prompt.unit.errors", { n: u.errors.length }) : "", u.warnings.length ? t("prompt.unit.warnings", { n: u.warnings.length }) : ""].filter(Boolean).join(" · ")));
     if (!open || !full) { body.hidden = true; return; }
@@ -339,25 +341,32 @@ export function mountPromptJob(el, { id, apply = null, onApply, onClose, onState
     if (patch.failed) { foot.append(note("err", patch.failed)); return; }
     const draft = draftOf.get(wsOf()), changes = patchChanges(draft, patch);
     const failed = job.units.some((u) => u.state === "fail"), used = draft.stamp?.job === id;
-    if (changes.length && !used) {
-      foot.append(h("div", { class: "pr-changes" }, h("span", { class: "flabel" }, t("prompt.apply.changes")),
-        h("ul", null, changes.map((c) => h("li", null, h("b", null, c.label), " ", c.from, " → ", c.to)))));
+    if (!used && !failed && !using && auto?.()) { done = { changes, warnings: patch.warnings || [] }; use(); return; }
+    const told = used ? done : { changes, warnings: patch.warnings || [] };
+    if (told?.changes.length) {
+      foot.append(h("div", { class: "pr-changes" }, h("span", { class: "flabel" }, t(used ? "prompt.apply.changed" : "prompt.apply.changes")),
+        h("ul", null, told.changes.map((c) => h("li", null, h("b", null, c.label), " ", c.from, " → ", c.to)))));
     }
-    if (!used) for (const w of patch.warnings || []) foot.append(note("warn", w));
+    for (const w of told?.warnings || []) foot.append(note("warn", w));
     if (failed) foot.append(note("err", t("prompt.apply.failed")));
-    const b = btn(t(used ? "prompt.apply.again" : failed ? "prompt.apply.anyway" : "prompt.apply.go"), () => busy(b, use()), { kind: used || failed ? "ghost" : "primary", mini: false });
-    foot.append(h("div", { class: "row pr-foot" }, b, used ? h("span", { class: "hint" }, t("prompt.apply.used")) : null));
+    const box = draft.form.prompt || "", same = used && box.trim() === (patch.form?.prompt || "").trim();
+    if (same) { foot.append(h("p", { class: "hint" }, t("prompt.apply.used"))); return; }
+    const b = btn(t(used ? "prompt.apply.again" : failed ? "prompt.apply.anyway" : box.trim() ? "prompt.apply.go" : "prompt.apply.fill"), () => busy(b, use()), { kind: used || failed ? "ghost" : "primary", mini: false });
+    if (!used && !failed && box.trim()) foot.prepend(h("p", { class: "pr-new" }, h("b", null, t("prompt.apply.new")), " ", t("prompt.apply.newHint")));
+    foot.append(h("div", { class: "row pr-foot" }, b));
   }
 
   async function use() {
+    using = true;
     const ws = wsOf(), before = JSON.parse(JSON.stringify(draftOf.get(ws)));
     try {
       await draftOf.flush(ws);
       await draftOf.apply(ws, { prompt_job: id });
       toast(t("prompt.apply.done"), { kind: "ok", action: { label: t("prompt.undo"), run: () => draftOf.replace(ws, before, "undo") } });
       onApply?.(job);
-      drawFoot();
     } catch (e) { toast(errText(e), { kind: "error" }); }
+    using = false;
+    if (!gone) draw();
   }
 
   const clock = setInterval(() => { if (job && isActive(job.state)) tick(); }, 1000);

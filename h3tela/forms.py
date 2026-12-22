@@ -132,17 +132,17 @@ _AI: dict[str, Any] = {
 }
 _STAMP: dict[str, Any] = {
     "job": "", "profile": "", "skill": "", "version": "", "mode": "", "remake": False, "cards": [], "trim": [0, 0],
-    "frames": 0, "windows": 1, "audio": "", "ratio": "", "prompt_sha": "",
+    "frames": 0, "windows": 1, "audio": "", "ratio": "", "prompt_sha": "", "wish_sha": "",
 }
 _INFO: dict[str, Any] = {"kind": "", "ext": "", "size": 0, "w": 0, "h": 0, "duration": 0, "fps": 0, "frames": 0,
                          "has_audio": False, "ratio": ""}
 
 
 _LABELS: dict[str, str] = {
-    "form.steps": "步數", "form.cfg": "CFG", "form.shift_v": "影像 Shift", "form.shift_a": "聲音 Shift",
+    "form.steps": "步數", "form.cfg": "CFG", "form.shift_v": "Shift 影像", "form.shift_a": "Shift 聲音",
     "form.seconds": "時長", "form.side": "短邊", "form.cw": "自訂寬", "form.ch": "自訂高", "form.first": "首幀圖片",
     "form.last": "尾幀圖片", "form.face.depth": "白模強度", "form.face.mask": "白模範圍", "form.face.up": "白模上下位置",
-    "form.window.frames": "窗口幀數", "form.window.overlap": "窗口重疊", "form.inpaint.grow": "遮罩擴張",
+    "form.window.frames": "窗口長度", "form.window.overlap": "窗口重疊", "form.inpaint.grow": "遮罩擴張",
     "form.inpaint.feather": "遮罩羽化", "form.inpaint.denoise": "重繪強度", "form.cn.strength": "ControlNet 強度",
     "form.cn.start": "ControlNet 開始", "form.cn.end": "ControlNet 結束", "form.up.scale": "放大倍率",
     "form.up.s1": "第一段步數", "form.up.s2": "第二段步數", "form.up.denoise": "二採重繪強度", "form.up.detail": "細節強度",
@@ -577,7 +577,7 @@ def _stamp(given: Any) -> dict[str, Any] | None:
         return None
     given = _dict(given, "stamp")
     out = copy.deepcopy(_STAMP)
-    for key in ("job", "profile", "skill", "version", "mode", "audio", "ratio", "prompt_sha"):
+    for key in ("job", "profile", "skill", "version", "mode", "audio", "ratio", "prompt_sha", "wish_sha"):
         out[key] = _text(given.get(key), "stamp", "", 200)
     out["remake"] = _bool(given.get("remake"), False, "stamp")
     marks = [_text(x, "stamp", "", 200) for x in _list(given.get("cards"), "stamp")[:50]]

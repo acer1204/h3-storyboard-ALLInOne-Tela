@@ -10,22 +10,22 @@ from . import forms
 from .errors import ApiError, bad_request, conflict, not_found
 
 WS_NAMES = {"multi": "多圖參考", "replace": "人物替換", "fl": "首尾幀", "t2v": "文生影片", "md": "分鏡 md",
-            "pack": "製作包", "story": "故事長片", "rfilm": "影片替換長片"}
+            "pack": "製作包", "story": "故事成片", "rfilm": "長片換人"}
 # dictionaries that are one value: a patch replaces them whole
 WHOLE = ("form.md.edits",)
 LABELS = {
-    "title": "標題", "form.mode": "模式", "form.prompt": "提示詞", "form.neg": "負面提示詞", "form.auto_fill": "自動填入",
+    "title": "標題", "form.mode": "模式", "form.prompt": "完整提示詞", "form.neg": "反向提示詞", "form.auto_fill": "自動填入",
     "form.fill_lang": "填入語言", "form.looks": "外觀卡", "form.md.text": "分鏡 md", "form.md.name": "md 檔名",
-    "form.md.edits": "分鏡改寫", "form.md.render": "md 生成方式", "form.preset": "預設", "form.sampler": "採樣器",
-    "form.steps": "步數", "form.cfg": "CFG", "form.shift_v": "影像 Shift", "form.shift_a": "聲音 Shift",
+    "form.md.edits": "分鏡改寫", "form.md.render": "md 生成方式", "form.preset": "採樣預設", "form.sampler": "採樣器",
+    "form.steps": "步數", "form.cfg": "CFG", "form.shift_v": "Shift 影像", "form.shift_a": "Shift 聲音",
     "form.follow": "跟隨影片 1 長度", "form.seconds": "時長", "form.ratio": "比例", "form.side": "短邊",
     "form.cw": "自訂寬", "form.ch": "自訂高", "form.audio": "聲音", "form.first": "首幀圖片", "form.last": "尾幀圖片",
     "form.ref_size": "參考圖尺寸", "form.face_blur": "面部模糊", "form.face": "面部處理", "form.window": "分窗口",
-    "form.window.on": "分窗口", "form.window.frames": "窗口幀數", "form.window.overlap": "窗口重疊",
-    "form.window.blend": "窗口銜接", "form.inpaint": "局部重繪", "form.cn": "ControlNet", "form.up": "放大",
+    "form.window.on": "分窗口", "form.window.frames": "窗口長度", "form.window.overlap": "窗口重疊",
+    "form.window.blend": "窗口混合", "form.inpaint": "局部重繪", "form.cn": "ControlNet", "form.up": "放大",
     "form.refmods": "RefMod", "form.dials": "Dial", "form.engine": "引擎選項", "form.output": "輸出",
     "form.output.save": "存到 output", "form.output.prefix": "檔名前綴", "form.output.crf": "畫質 CRF",
-    "form.output.compare": "對比影片", "form.release_vram": "完成後釋放顯存",
+    "form.output.compare": "對比版", "form.release_vram": "生成完釋放顯示卡記憶體",
     "models": "模型", "models.checkpoint": "主模型", "models.text_encoder": "文字編碼器", "models.vae_encode": "VAE 編碼",
     "models.spark": "Spark", "loras": "LoRA", "recipe": "LoRA 配方", "must": "必載 LoRA", "triggers": "觸發詞",
     "seed": "種子", "film": "長片", "film.picks": "選取的分鏡", "film.join": "合併方式", "film.sound": "長片聲音",

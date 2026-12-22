@@ -602,7 +602,7 @@ class Jobs:
             return result["video"]
         root = self.app.cfg.media_root
         if root is None:
-            raise ApiError(409, "wrong_state", "不知道 ComfyUI 的 output 資料夾在哪裡，請到設定填寫 media_root")
+            raise ApiError(409, "wrong_state", "找不到 ComfyUI 的 output 資料夾，請到「系統設定 → 連線與伺服器」填寫")
         source = self.app.media.resolve(result["video"])
         if not source.is_file():
             raise ApiError(404, "file_gone", "這個結果的檔案已經不在了")

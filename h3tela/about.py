@@ -102,10 +102,10 @@ class About:
         try:
             data = _fetch()
         except (OSError, ValueError, RecursionError):
-            answer["note"] = "目前連不到 GitHub，稍後再試"
+            answer["note"] = "目前連不到 GitHub，請稍後再試"
             return answer, False
         if data is None:
-            answer["note"] = "尚無發佈"
+            answer["note"] = "還沒有發佈過新版本"
             return answer, True
         latest = str(data.get("tag_name") or "")[:40]
         if parse_version(latest) is None:

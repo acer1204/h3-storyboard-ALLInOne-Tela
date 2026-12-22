@@ -5,7 +5,7 @@ import { t } from '../core/i18n.js';
 import { sheet, toast } from '../core/ui.js';
 import {
   btn, chips, txt, show, setPoster, hoverPlay, emptyBox, errorBox, loadingBox, moreRow, dropZone, chooseFiles, toCardFile, fail,
-  infoText, when, wsName, jobTitle, sizeText, baseName, stateText, badgeClass,
+  infoText, when, jobWsName, jobTitle, fileTitle, onNames, sizeText, baseName, stateText, badgeClass,
 } from './common.js';
 
 const ACCEPT = {
@@ -99,7 +99,7 @@ function historySource() {
       for (const r of res.rows) {
         if (seen.has(r.id)) continue;
         seen.add(r.id);
-        if (r.final) items.push({ key: r.id, file: r.final, thumb: r.thumb, name: `${jobTitle(r)}.mp4`, kind: 'video', sub: [when(r.created), ...sizeText(r)].join(' · '), row: r });
+        if (r.final) items.push({ key: r.id, file: r.final, thumb: r.thumb, get name() { return `${fileTitle(r)}.mp4`; }, kind: 'video', sub: [when(r.created), ...sizeText(r), t('records.seed_n', { n: r.seed })].join(' · '), row: r });
       }
       return { items, more: !!res.more && res.rows.length > 0 };
     },
@@ -112,12 +112,14 @@ function board(source, { multi, chosen, onChange, onOpen }) {
   const state = h('div', null);
   let busy = false;
   let turn = 0;
+  const named = new Set();                                  // cells of jobs, whose names may come later
+  const offNames = onNames(() => named.forEach((fn) => fn()));
   const more = moreRow(() => load(false));
   const el = h('div', null, grid, state, more.el);
   more.el.hidden = true;
 
   async function load(fresh, text = '') {
-    if (fresh) { source.reset(text); turn += 1; clear(grid); clear(state); busy = false; more.el.hidden = true; }
+    if (fresh) { source.reset(text); turn += 1; clear(grid); named.clear(); clear(state); busy = false; more.el.hidden = true; }
     if (busy) return;
     busy = true;
     const mine = turn;
@@ -141,8 +143,16 @@ function board(source, { multi, chosen, onChange, onOpen }) {
     const pic = h('span', { class: 'rc-poster' });
     setPoster(pic, it.thumb || it.file, { kind: it.thumb ? '' : it.kind });
     hoverPlay(pic, () => it.file);
-    const b = h('button', { type: 'button', class: 'rc-card rc-pickc', title: it.name }, pic, h('span', { class: 'rc-cap' }, it.name), h('span', { class: 'rc-cap2' }, it.sub));
-    if (it.row) pic.append(h('span', { class: 'rc-tag' }, `${stateText(it.row)} · ${wsName(it.row.ws)}`), h('i', { class: `rc-dot ${badgeClass(it.row)}` }));
+    const cap = h('span', { class: 'rc-cap' });
+    const tag = h('span', { class: 'rc-tag' });
+    const b = h('button', { type: 'button', class: 'rc-card rc-pickc' }, pic, cap, h('span', { class: 'rc-cap2' }, it.sub));
+    const name = () => {
+      b.title = it.row ? jobTitle(it.row) : it.name;
+      txt(cap, b.title);
+      if (it.row) txt(tag, `${stateText(it.row)} · ${jobWsName(it.row)}`);
+    };
+    name();
+    if (it.row) { named.add(name); pic.append(tag, h('i', { class: `rc-dot ${badgeClass(it.row)}` })); }
     const mark = () => { const on = chosen.has(it.key); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); };
     b.addEventListener('click', () => {
       if (chosen.has(it.key)) chosen.delete(it.key);
@@ -157,7 +167,7 @@ function board(source, { multi, chosen, onChange, onOpen }) {
     mark();
     return b;
   }
-  return { el, load, stop: () => { turn += 1; more.stop(); } };
+  return { el, load, stop: () => { turn += 1; more.stop(); offNames(); } };
 }
 
 /**
@@ -254,7 +264,7 @@ export function pickJob({ title = '', exclude = '' } = {}) {
     src.page = async () => { const r = await inner(); return { ...r, items: r.items.filter((x) => x.key !== exclude) }; };
     const search = h('input', { type: 'search', class: 'inp rc-search', placeholder: t('records.search_prompt') });
     search.setAttribute('aria-label', t('records.search_prompt'));
-    const ok = btn(t('records.pick.ok'), { kind: '', onclick: () => end([...chosen.keys()][0] || '') });
+    const ok = btn(t('records.pick.ok_compare'), { kind: '', onclick: () => end([...chosen.keys()][0] || '') });
     ok.disabled = true;
     const list = board(src, { multi: false, chosen, onChange: () => { ok.disabled = !chosen.size; }, onOpen: () => end([...chosen.keys()][0]) });
     const box = sheet({

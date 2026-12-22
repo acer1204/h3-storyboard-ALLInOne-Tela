@@ -9,8 +9,8 @@ import * as check from "../core/check.js";
 import * as store from "../core/store.js";
 import { focusField } from "../core/focus.js";
 import { go } from "../core/router.js";
-import { byCuts } from "./cuts.js";
-import { ACTIVE, cardLabel, clone, ensureCss, errText, issueText, num, sec, span, write, zh } from "./util.js";
+import { byCuts, toFilm } from "./cuts.js";
+import { ACTIVE, cardLabel, clone, ensureCss, errText, issueText, num, presetName, sec, span, write, zh } from "./util.js";
 
 // ---- actions of an issue --------------------------------------------------------------------------------
 
@@ -49,8 +49,19 @@ const own = {
     toast(t(ok ? "gen.copied" : "gen.copyFailed"), { kind: ok ? "ok" : "error" });
     return "stay";
   },
+  to_film(ctx) { toFilm(ctx.ws); return false; },
+  async ai_write(ctx) {
+    // the button of the panel also puts the finished text into the empty box, the bare action does not
+    const b = document.querySelector("#view .pr-go .btn");
+    if (b && !b.disabled) b.click(); else await foreign.get("rewrite")?.(ctx.ws);
+    focusField(ctx.ws, "ai.wish");
+    return false;
+  },
+  async ai_auto(ctx) { await (await import("../records/batch.js")).autoRun(ctx.ws); return false; },
   goto(ctx, issue) { if (issue.details?.route) go(issue.details.route); return false; },
 };
+
+const FIXES = ["ratio", "trim10", "seconds10", "windows"];   // repair a blocked draft; the sending goes on after them
 
 const known = (id) => id in own || foreign.has(id);
 async function act(ctx, issue, action) {
@@ -60,7 +71,17 @@ async function act(ctx, issue, action) {
   } catch (e) { toast(errText(e), { kind: "error" }); return "stay"; }
 }
 
-const actionsOf = (issue) => (issue.actions || []).filter((a) => known(a.id));
+const PAGES = ["multi", "replace", "fl", "t2v"];
+/** Ways out that only the page knows: the AI panel and the view 長片換人. */
+function ownWays(ctx, issue) {
+  if (ctx.own || !PAGES.includes(ctx.ws)) return [];
+  if (issue.code === "prompt_empty" && ctx.d.ai.wish.trim()) return [{ id: "ai_auto" }, { id: "ai_write" }];
+  if (issue.code === "long_pass" && ctx.ws === "replace") return [{ id: "to_film" }];
+  return [];
+}
+const actionsOf = (ctx, issue) => [...ownWays(ctx, issue), ...(issue.actions || []).filter((a) => known(a.id))];
+/** Without a prompt the first box is the place to go. */
+const fieldOf = (ctx, issue) => (issue.code === "prompt_empty" && PAGES.includes(ctx.ws) && !ctx.d.ai.wish.trim() ? "ai.wish" : issue.field);
 
 function context(ws, given) {
   const ctx = {
@@ -74,6 +95,14 @@ function context(ws, given) {
 // ---- dialogs before sending ------------------------------------------------------------------------------
 
 const DANGER = ["keep"];
+// Steps that are simply still open on a fresh page, and facts that need no action: neither shall look like an error.
+const TODO = ["media_missing", "video1_missing", "remake_media_missing", "ratio_required", "prompt_empty", "first_missing", "last_missing"];
+const NOTE = ["audio_generated", "autofill_on", "autofill_off", "reload", "save_forced", "neg_inactive", "cfg_windows"];
+/** block, todo, confirm, warn or note */
+const kindOf = (i, mode) => (i.level === "block" ? (TODO.includes(i.code) ? "todo" : "block")
+  : i.code === "same_graph" ? "note" : i.level === "warn" && NOTE.includes(i.code) && !(i.code === "autofill_on" && mode === "replace") ? "note" : i.level);
+/** Without the ratio question while video 1 is missing: the clip answers it. */
+const real = (issues) => (issues.some((i) => i.code === "video1_missing") ? issues.filter((i) => i.code !== "ratio_required") : issues);
 
 export function windowTable(windows) {
   return h("table", { class: "g-table" },
@@ -86,8 +115,8 @@ export function windowTable(windows) {
 function question(ctx, issue) {
   return new Promise((resolve) => {
     let result = false;
-    const list = actionsOf(issue);
-    if (!list.some((a) => a.id === "keep")) list.push({ id: "keep", label: t("gen.act.keep") });
+    const list = actionsOf(ctx, issue);
+    if (issue.level === "confirm" && !list.some((a) => a.id === "keep")) list.push({ id: "keep", label: t("gen.act.keep") });
     const choices = list.map((a) => {
       const b = h("button", { type: "button", class: `g-choice${DANGER.includes(a.id) ? " keep" : ""}` },
         h("b", null, a.label || t(`gen.act.${a.id}`)), note(a.id, issue.code));
@@ -119,18 +148,20 @@ function note(id, code) {
 
 /** Row of an issue: level, text, jump, actions. */
 function issueRow(ctx, issue, { done, inSubmit = false }) {
-  const label = { block: "gen.lv.block", confirm: "gen.lv.confirm", warn: "gen.lv.warn" }[issue.level];
-  const row = h("li", { class: `g-issue lv-${issue.level}` }, h("span", { class: `badge ${issue.level === "block" ? "b-err" : "b-warn"}` }, t(label)),
+  const kind = kindOf(issue, ctx.d?.form.mode);
+  const label = { block: "gen.lv.block", todo: "gen.lv.todo", confirm: "gen.lv.confirm", warn: "gen.lv.warn", note: "gen.lv.note" }[kind];
+  const row = h("li", { class: `g-issue lv-${issue.level}` }, h("span", { class: `badge ${{ block: "b-err", note: "b-mut" }[kind] || "b-warn"}` }, t(label)),
     h("div", null, h("p", null, issue.block ? `${t("gen.blockN", { n: issue.block })} ` : "", issueText(issue))));
   const btns = h("div", { class: "g-btns" });
-  const jump = issue.field && !ctx.own && !actionsOf(issue).some((a) => a.id === "back");
+  const jump = issue.field && !ctx.own && issue.code !== "same_graph" && !actionsOf(ctx, issue).some((a) => ["back", "ai_write"].includes(a.id));
+  let go_ = null;
   if (jump) {
-    btns.append(h("button", { type: "button", class: "btn ghost mini", onclick: () => { done(false); focusField(ctx.ws, issue.field, issue.block); } }, t("gen.goto")));
+    go_ = h("button", { type: "button", class: "btn ghost mini", onclick: () => { done(false); focusField(ctx.ws, fieldOf(ctx, issue), issue.block); } }, t(kind === "note" ? "gen.look" : "gen.goto"));
   }
-  for (const a of actionsOf(issue)) {
+  for (const a of actionsOf(ctx, issue)) {
     if (a.id === "keep" && !inSubmit) continue;
     btns.append(h("button", {
-      type: "button", class: "btn ghost mini", onclick: async (e) => {
+      type: "button", class: `btn mini${inSubmit && a.id !== "keep" ? "" : " ghost"}`, onclick: async (e) => {
         const b = e.currentTarget;
         b.disabled = true;
         const r = await act(ctx, issue, a);
@@ -139,6 +170,7 @@ function issueRow(ctx, issue, { done, inSubmit = false }) {
       },
     }, a.label || t(`gen.act.${a.id}`)));
   }
+  if (go_) btns.append(go_);
   if (btns.childElementCount) row.lastChild.append(btns);
   return row;
 }
@@ -148,7 +180,9 @@ function blocked(ctx, issues) {
     let result = false;
     const s = sheet({
       title: t("gen.blocked.title", { n: issues.length }),
-      body: h("ul", { class: "g-issues" }, ...issues.map((i) => issueRow(ctx, i, { inSubmit: true, done: (again) => { result = again; s.close(); } }))),
+      body: h("div", { class: "g-sheet" },
+        h("ul", { class: "g-issues" }, ...issues.map((i) => issueRow(ctx, i, { inSubmit: true, done: (again) => { result = again; s.close(); } }))),
+        issues.some((i) => actionsOf(ctx, i).some((a) => FIXES.includes(a.id))) ? h("p", { class: "g-note" }, t("gen.blocked.goesOn")) : null),
       buttons: [{ id: "cancel", label: t("gen.close"), kind: "ghost" }],
       onClose: () => resolve(result),
     });
@@ -180,14 +214,14 @@ export async function submit(ws, { draft: given = null, confirm = [], title = ""
         if (!ctx.pf) return null;
         issues = ctx.pf.issues || [];
       }
-      const stop = issues.filter((i) => i.level === "block");
+      const stop = real(issues).filter((i) => i.level === "block");
       if (stop.length) {
-        if (stop.length === 1 && !actionsOf(stop[0]).length && stop[0].field && !ctx.own) {
-          toast(issueText(stop[0]), { kind: "error" });
-          focusField(ws, stop[0].field, stop[0].block);
+        if (stop.length === 1 && !actionsOf(ctx, stop[0]).length && stop[0].field && !ctx.own) {
+          toast(issueText(stop[0]), { kind: kindOf(stop[0]) === "todo" ? "warn" : "error" });
+          focusField(ws, fieldOf(ctx, stop[0]), stop[0].block);
           return null;
         }
-        if (await blocked(ctx, stop)) continue;
+        if (stop.length === 1 && ownWays(ctx, stop[0]).length ? await question(ctx, stop[0]) : await blocked(ctx, stop)) continue;
         return null;
       }
       const open = issues.find((i) => i.level === "confirm" && !ctx.confirm.has(i.code));
@@ -231,8 +265,9 @@ export function issueChip(el, { ws }) {
   let list = null;
   let close = null;
   const ctx = context(ws, null);
-  const issues = () => [...(check.get(ws)?.issues || [])].sort((a, b) => rank(a) - rank(b));
-  const rank = (i) => ["block", "confirm", "warn"].indexOf(i.level);
+  const kind = (i) => kindOf(i, draft.get(ws)?.form.mode);
+  const issues = () => real(check.get(ws)?.issues || []).sort((a, b) => rank(a) - rank(b));
+  const rank = (i) => ["block", "todo", "confirm", "warn", "note"].indexOf(kind(i));
   const fill = () => {
     if (!list) return;
     ctx.pf = check.get(ws);
@@ -247,18 +282,25 @@ export function issueChip(el, { ws }) {
   });
   const sync = () => {
     const pf = check.get(ws);
-    const all = issues();
-    const bad = all.filter((i) => i.level === "block").length;
-    chip.className = `g-chip ${!pf ? "wait" : bad ? "bad" : all.length ? "warn" : "ok"}`;
-    const text = !pf ? t("gen.chip.wait") : bad ? t("gen.chip.bad", { n: bad, m: all.length }) : all.length ? t("gen.chip.warn", { n: all.length }) : t("gen.chip.ok");
+    const n = { block: 0, todo: 0, confirm: 0, warn: 0, note: 0 };
+    for (const i of issues()) n[kind(i)]++;
+    const tips = n.confirm + n.warn;
+    const [cls, text] = !pf ? ["wait", t("gen.chip.wait")] : n.block ? ["bad", t("gen.chip.bad", { n: n.block + n.todo })] : n.todo ? ["todo", t("gen.chip.todo", { n: n.todo })]
+      : tips ? ["warn", t("gen.chip.warn", { n: tips })] : ["ok", n.note ? t("gen.chip.okNotes", { n: n.note }) : t("gen.chip.ok")];
+    chip.className = `g-chip ${cls}`;
     count.textContent = text;
-    chip.firstChild.replaceWith(icon(pf && !all.length ? "check" : "warn", 14));
+    chip.firstChild.replaceWith(icon(cls === "ok" ? "check" : cls === "todo" ? "info" : "warn", 14));
     fill();
   };
-  const off = check.on(ws, sync);
+  // the two ways to a video, while there is no prompt yet
+  const ways = h("p", { class: "g-note g-ways" });
+  if (PAGES.includes(ws)) el.closest(".g-bar")?.append(ways);
+  const both = () => { ways.textContent = t(store.get("llm")?.configured === false ? "gen.waysOwn" : "gen.ways"); ways.hidden = !!draft.get(ws)?.form.prompt.trim(); };
+  const offs = [store.on("llm", both), check.on(ws, sync), draft.on(ws, both)];
   el.append(chip);
   sync();
-  return { unmount() { off(); close?.(); chip.remove(); } };
+  both();
+  return { unmount() { offs.forEach((f) => f()); close?.(); chip.remove(); ways.remove(); } };
 }
 
 // ---- preview ---------------------------------------------------------------------------------------------------
@@ -285,7 +327,7 @@ export async function preview(ws) {
       ["gen.pv.size", `${n.size || t("gen.pv.telaSize")}`],
       ["gen.pv.length", `${t("gen.frames", { n: n.frames })} · ${sec(n.seconds)}`],
       ["gen.pv.windows", n.windowed ? t("gen.pv.windowsN", { n: n.windows.length }) : t("gen.pv.one")],
-      ["gen.pv.preset", `${zh(e.preset_name || e.preset)} · ${n.steps ? t("gen.steps", { n: n.steps }) : t("gen.stepsAuto")} · CFG ${num(e.cfg)}`],
+      ["gen.pv.preset", `${presetName(e.preset, e.preset_name)} · ${n.steps ? t("gen.steps", { n: n.steps }) : t("gen.stepsAuto")} · CFG ${num(e.cfg)}`],
       ["gen.pv.audio", t(`gen.audio.${e.audio}`) + (e.audio_reason ? ` (${e.audio_reason})` : "")],
       ["gen.pv.fill", e.autofill ? t("gen.pv.fillYes") : t("gen.pv.fillNo") + (e.autofill_reason ? ` (${e.autofill_reason})` : "")],
       ["gen.pv.face", t(e.face === "white" ? "gen.face.white" : "gen.face.off")],
@@ -293,7 +335,7 @@ export async function preview(ws) {
       ["gen.pv.unsent", (pf.cards.unsent || []).map((x) => `${cardLabel(x.card)} (${x.reason})`).join("、")],
       ["gen.pv.loras", (pf.loras || []).map((l) => `${l.lora.split(/[\\/]/).pop()} × ${num(l.strength)}`).join("\n")],
       ["gen.pv.triggers", pf.triggers],
-      ["gen.pv.reload", pf.reload?.will ? t("gen.modelReload", { what: pf.reload.changes.map(zh).join("、") }) : t("gen.pv.noReload")],
+      ["gen.pv.reload", pf.reload?.will ? `${t("gen.modelReload")} (${pf.reload.changes.map(zh).join("、")})` : t("gen.pv.noReload")],
       ["gen.pv.memory", n.mem_gb ? `${num(n.mem_gb, 1)} GB` : ""],
       ["gen.pv.file", pf.output?.example || ""],
     ];

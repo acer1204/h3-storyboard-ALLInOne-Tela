@@ -72,6 +72,7 @@ function lift() {
   if (bar && bar.top < own.bottom + 8 && bar.bottom > own.top) region.style.bottom = `${window.innerHeight - bar.top + 10}px`;
 }
 const grown = new ResizeObserver(lift);
+let follow = 0;
 window.addEventListener("scroll", lift, { passive: true });
 window.addEventListener("resize", lift);
 
@@ -101,6 +102,8 @@ export function toast(text, { kind = "info", ms, action } = {}) {
   el.addEventListener("pointerleave", arm);
   region.append(el);
   for (const x of document.querySelectorAll("body,.g-bar,.fm-bar")) grown.observe(x);          // body: the next view may bring its own bar
+  // what loads above a bar moves it without changing any of these sizes
+  follow ||= setInterval(() => { if (region.children.length) lift(); else { clearInterval(follow); follow = 0; } }, 250);
   lift();
   arm();
   return { el, close };

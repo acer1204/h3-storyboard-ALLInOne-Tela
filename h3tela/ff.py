@@ -84,7 +84,7 @@ def tools(app: Any) -> tuple[str, str]:
             found = _pair(folder / "ffmpeg")
             if found:
                 return found
-    raise ApiError(503, "ffmpeg_missing", "找不到 ffmpeg 和 ffprobe。請安裝 ffmpeg 並加入 PATH，或在設定填入 ffmpeg 的資料夾")
+    raise ApiError(503, "ffmpeg_missing", "找不到 ffmpeg 和 ffprobe。請安裝 ffmpeg 並加入 PATH，或到「系統設定 → 連線與伺服器」填寫 ffmpeg 位置")
 
 
 class Proc:

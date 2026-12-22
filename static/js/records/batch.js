@@ -8,26 +8,34 @@ import { t } from '../core/i18n.js';
 import { s2t } from '../core/s2t.js';
 import { toast, ask, menu, busy } from '../core/ui.js';
 import {
-  btn, chips, txt, show, setPoster, setBadge, issueList, findingList, emptyBox, errorBox, loadingBox, fail, withConfirm, wsName, openHash, errText, nat, issueText,
+  btn, chips, txt, show, setPoster, setBadge, issueList, findingList, emptyBox, errorBox, loadingBox, fail, withConfirm, wsName, openHash, errText, nat, issueText, draftName,
 } from './common.js';
 import { run } from './actions.js';
 
 const STATES = ['pending', 'writing', 'ok', 'warn', 'fail', 'sent'];
 const TONE = { pending: 'b-mut', writing: 'b-run', ok: 'b-ok', warn: 'b-warn', fail: 'b-err', sent: 'b-ok' };
 const live = new Set();
+const MOST = 200;                  // ids the server takes at once
+
+const isOpen = (it) => it.state !== 'writing' && it.state !== 'sent';
+const promptOf = (it) => String((it.draft && it.draft.form.prompt) || '').trim();
+/** Nothing the AI could write from. */
+const isBlank = (it) => !it.draft || (!promptOf(it) && !String(it.draft.ai.wish || '').trim() && !Object.keys(it.draft.cards || {}).length);
+/** The AI has to write first: no prompt yet, or one that did not pass the check. */
+const isRaw = (it) => !promptOf(it) || it.state === 'fail';
 
 /** Freezes the present form of a workspace as a new card of the list. Resolves to the Item or null. */
-export async function addToBatch(ws) {
+export async function addToBatch(ws, quiet = false) {
   const d = draft.get(ws);
   if (!d) return null;
   const items = await add(ws, [structuredClone(d)]);
-  if (items) toast(t('records.batch.added', { ws: wsName(ws) }), { kind: 'ok' });
+  if (items && !quiet) toast(t('records.batch.added', { ws: wsName(ws) }), { kind: 'ok' });
   return items ? items[0] : null;
 }
 
 /** 一鍵全自動 for the present form: add, write, check and send without further clicks. */
 export async function autoRun(ws) {
-  const item = await addToBatch(ws);
+  const item = await addToBatch(ws, true);
   return item ? write([item.id], true) : null;
 }
 
@@ -56,7 +64,7 @@ async function sendList(path, ids, extra = {}) {
     if (hard.length) {
       const first = hard[0];
       const why = (first.issues || []).find((i) => i.level === 'block');
-      toast(t('records.batch.refused', { n: hard.length, why: why ? issueText(why) : textOf(first.error) }), { kind: 'warn', ms: 9000 });
+      toast(t(path.endsWith('/write') ? 'records.batch.refused_write' : 'records.batch.refused', { n: hard.length, why: why ? issueText(why) : textOf(first.error) }), { kind: 'warn', ms: 9000 });
     }
     if (!soft.length) return good;
     const issues = [];
@@ -106,16 +114,17 @@ export function mountBatch(el, { ws }) {
   const all = h('input', { type: 'checkbox', 'aria-label': t('records.select_all') });
   const allBox = h('label', { class: 'rc-check rc-all' }, all, h('span', null, t('records.select_all')));
   const bar = chips((id) => { filter = id; draw(); }, t('records.batch.filter'));
-  const bWrite = btn(t('records.batch.write'), { icon: 'magic', onclick: () => busy(bWrite, act((ids) => write(ids, false), ['pending', 'ok', 'warn', 'fail'])).then(draw) });
-  const bSend = btn(t('records.batch.send'), { icon: 'send', kind: 'mini', onclick: () => busy(bSend, act(send, ['pending', 'ok', 'warn', 'fail'])).then(draw) });
-  const bAuto = btn(t('records.batch.auto'), { icon: 'auto', title: t('records.batch.auto_hint'), onclick: () => busy(bAuto, act((ids) => write(ids, true), ['pending', 'ok', 'warn', 'fail'])).then(draw) });
+  const bWrite = btn(t('records.batch.write_one'), { icon: 'magic', onclick: () => busy(bWrite, act('write', (ids) => write(ids, false))).then(draw) });
+  const bSend = btn(t('records.batch.send_one'), { icon: 'send', onclick: () => busy(bSend, act('send', send)).then(draw) });
+  const bAuto = btn(t('records.batch.auto'), { icon: 'auto', kind: 'mini', onclick: () => busy(bAuto, act('auto', auto)).then(draw) });
+  const autoHint = h('p', { class: 'hint' }, t('records.batch.auto_hint'));
   const bStop = btn(t('records.batch.stop'), { icon: 'stop', onclick: () => run(() => post('/api/items/stop', { ws })) });
   const bMore = btn(t('records.menu'), { icon: 'more', only: true, onclick: () => menu(bMore, moreItems()) });
   const list = h('div', { class: 'rc-items' });
   const state = h('div', null);
   const root = h('section', { class: 'panel rc rc-batch' },
-    h('div', { class: 'row rc-head2' }, title, count, h('span', { class: 'rc-gap' }), bMore),
-    h('div', { class: 'row rc-tools' }, allBox, bWrite, bSend, bAuto, bStop), bar.el, state, list);
+    h('div', { class: 'row rc-head2' }, title, count, h('span', { class: 'rc-gap' }), bMore), h('p', { class: 'ph' }, t('records.batch.sub')),
+    h('div', { class: 'row rc-tools' }, bAuto, bWrite, bSend, bStop, allBox), autoHint, bar.el, state, list);
   root.setAttribute('aria-label', t('records.batch.title'));
   el.append(root);
 
@@ -153,10 +162,27 @@ export function mountBatch(el, { ws }) {
 
   function sorted() { return [...items.values()].sort((a, b) => a.created - b.created); }
   function shown() { return sorted().filter((x) => filter === 'all' || x.state === filter || (x.state === 'writing')); }
-  function act(fn, states) {
-    const ids = sorted().filter((x) => ticks.has(x.id) && states.includes(x.state)).map((x) => x.id);
-    if (!ids.length) { toast(t('records.batch.nothing'), { kind: 'warn' }); return Promise.resolve(); }
-    return flushAll().then(() => fn(ids));
+  /** The cards each button works on: the ticked ones, or all that wait when none is ticked. */
+  function targets() {
+    const list = sorted().filter((x) => isOpen(x) && !isBlank(x) && (!ticks.size || ticks.has(x.id)));
+    return {
+      write: (ticks.size ? list : list.filter(isRaw)).slice(0, MOST),        // a finished prompt is replaced only when ticked
+      send: list.filter((x) => !isRaw(x) || (ticks.size && promptOf(x))).slice(0, MOST),
+      auto: list.some(isRaw) ? list.slice(0, MOST) : [],
+    };
+  }
+  async function act(kind, fn) {
+    await flushAll();
+    const ids = targets()[kind].map((x) => x.id);
+    if (!ids.length) { toast(t('records.batch.nothing'), { kind: 'warn' }); return null; }
+    return fn(ids);
+  }
+  /** Finished prompts stay as they are and go straight to the queue. */
+  async function auto(ids) {
+    const raw = ids.filter((id) => isRaw(items.get(id)));
+    const ready = ids.filter((id) => !raw.includes(id));
+    if (raw.length) await write(raw, true);
+    if (ready.length) await send(ready);
   }
   async function send(ids) {
     const n = await sendList('/api/items/send', ids);
@@ -229,9 +255,12 @@ export function mountBatch(el, { ws }) {
     e.more.append(h('summary', null, t('records.prompt'), e.size), e.prompt);
     e.wish.setAttribute('aria-label', t('records.batch.wish'));
     e.prompt.setAttribute('aria-label', t('records.prompt'));
+    e.wishBox = h('div', { class: 'fld' }, h('span', { class: 'flabel' }, t('records.batch.wish')), e.wish);
+    e.left = h('div', { class: 'rc-item-l' }, e.pics);
+    e.job.title = t('records.open');
     e.edit = btn(t('records.batch.edit'), { icon: 'edit', title: t('records.batch.edit_hint'), only: true, onclick: () => back(id) });
     e.del = btn(t('records.delete'), { icon: 'x', only: true, onclick: () => run(async () => { const r = await post('/api/items/delete', { ids: [id] }); gone(r.ids || []); }) });
-    e.go = btn(t('records.batch.send_one'), { icon: 'send', onclick: () => busy(e.go, flushAll().then(() => send([id]))).then(draw) });
+    e.go = btn(t('records.batch.send_one'), { icon: 'send', onclick: () => busy(e.go, flushAll().then(() => (promptOf(items.get(id)) ? send([id]) : write([id], true)))).then(draw) });
     e.ai = btn(t('records.batch.write_one'), { icon: 'magic', onclick: () => busy(e.ai, flushAll().then(() => write([id], false))).then(draw) });
     e.tick.addEventListener('change', () => { if (e.tick.checked) ticks.add(id); else ticks.delete(id); draw(); });
 
@@ -260,14 +289,14 @@ export function mountBatch(el, { ws }) {
     };
     const later = debounce(store, 900);
     for (const a of [e.wish, e.prompt]) {
-      a.addEventListener('input', () => { dirty.set(id, store); txt(e.saved, t('records.not_saved')); later(); });
+      a.addEventListener('input', () => { dirty.set(id, store); txt(e.saved, t('records.not_saved')); steps(e, items.get(id)); later(); });
       a.addEventListener('blur', () => { if (dirty.has(id)) store(); });
       a.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && ev.ctrlKey) ev.stopPropagation(); });
     }
-    const card = h('article', { class: 'rc-item' }, h('div', { class: 'rc-item-l' }, e.pics),
+    const card = h('article', { class: 'rc-item' }, e.left,
       h('div', { class: 'rc-meta' },
         h('div', { class: 'rc-line' }, h('label', { class: 'rc-tickbox' }, e.tick), e.badge, e.job, e.name, h('span', { class: 'rc-gap' }), e.saved, e.edit, e.del),
-        e.sub, e.notes, e.wish, e.more, h('div', { class: 'row rc-acts' }, e.ai, e.go)));
+        e.sub, e.notes, e.wishBox, h('div', { class: 'row' }, e.ai), e.more, h('div', { class: 'row' }, e.go)));
     card.rc = e;
     return card;
   }
@@ -276,12 +305,14 @@ export function mountBatch(el, { ws }) {
     const d = it.draft;
     const lock = it.state === 'writing' || it.state === 'sent';
     e.tick.checked = ticks.has(it.id);
+    show(e.tick.parentElement, !lock);
     e.badge.className = `badge ${TONE[it.state] || 'b-mut'}`;
     txt(e.badge, writingText(it));
+    e.badge.hidden = false;
     const job = (it.jobs || []).length && (sget('jobs') || new Map()).get(it.jobs[it.jobs.length - 1]);
     show(e.job, !!job);
-    if (job) { setBadge(e.job, job); e.job.href = `#/history/${job.id}`; }
-    txt(e.name, it.title || (d && d.title) || t('records.batch.card_n', { n: sorted().findIndex((x) => x.id === it.id) + 1 }));
+    if (job) { e.badge.hidden = it.state === 'sent'; setBadge(e.job, job); e.job.href = `#/history/${job.id}`; }
+    txt(e.name, it.title || (d && (d.title || draftName(d))) || t('records.batch.card_n', { n: sorted().findIndex((x) => x.id === it.id) + 1 }));
     card.classList.toggle('rc-locked', lock);
     if (d) {
       const f = d.form;
@@ -298,13 +329,15 @@ export function mountBatch(el, { ws }) {
           e.pics.append(p);
         }
         e.pics.classList.toggle('one', keys.length === 1);
-        if (!keys.length) { const p = h('span', { class: 'rc-mini rc-textmini' }, wsName(ws)); e.pics.append(p); e.pics.classList.add('one'); }
+        show(e.left, keys.length > 0);
+        card.classList.toggle('rc-nopic', !keys.length);
       }
       if (!dirty.has(it.id)) {
         if (document.activeElement !== e.wish && e.wish.value !== d.ai.wish) e.wish.value = d.ai.wish || '';
         if (document.activeElement !== e.prompt && e.prompt.value !== f.prompt) e.prompt.value = f.prompt || '';
       }
       txt(e.size, f.prompt ? t('records.chars', { n: f.prompt.length }) : t('records.batch.no_prompt_short'));
+      show(e.wishBox, !lock || !!d.ai.wish);
     }
     e.wish.readOnly = lock;
     e.prompt.readOnly = lock;
@@ -312,17 +345,28 @@ export function mountBatch(el, { ws }) {
     if (e.notes.dataset.sig !== sig) {
       e.notes.dataset.sig = sig;
       clear(e.notes);
-      if (it.error) e.notes.append(h('p', { class: 'rc-err' }, s2t(it.error)));
+      if (it.error && !(it.issues || []).some((i) => i.text === it.error)) e.notes.append(h('p', { class: 'rc-err' }, s2t(it.error)));
       if ((it.issues || []).length) e.notes.append(issueList(it.issues));
       if ((it.findings || []).length) e.notes.append(findingList(it.findings));
     }
-    const off = sget('online') === false;
-    e.ai.disabled = lock || off;
-    e.go.disabled = lock || off;
-    e.go.title = it.state === 'sent' ? t('records.batch.is_sent') : it.state === 'writing' ? t('records.batch.is_writing') : off ? t('records.server_offline') : '';
-    e.ai.title = e.go.title;
+    for (const b of [e.ai, e.go]) show(b.parentElement, !lock);
+    steps(e, it);
     e.edit.disabled = it.state === 'writing' || !d;
     e.del.disabled = it.state === 'writing';
+  }
+  /** The two buttons of a card, from what its boxes say now. The next step is the filled button. */
+  function steps(e, it) {
+    const ready = !!e.prompt.value.trim();
+    const blank = !ready && !e.wish.value.trim() && !Object.keys((it.draft && it.draft.cards) || {}).length;
+    const off = sget('online') === false;
+    e.ai.classList.toggle('ghost', ready);
+    e.go.classList.toggle('ghost', !ready);
+    txt(e.go.querySelector('span'), t(ready ? 'records.batch.send_one' : 'records.batch.auto'));
+    for (const b of [e.ai, e.go]) {
+      if (b.classList.contains('busy')) continue;
+      b.disabled = !isOpen(it) || off || blank;
+      b.title = off ? t('records.server_offline') : blank ? t('records.batch.blank') : '';
+    }
   }
   function writingText(it) {
     if (it.state === 'writing') {
@@ -352,23 +396,30 @@ export function mountBatch(el, { ws }) {
     if (dead) return;
     const rows = shown();
     const every = sorted();
-    for (const id of [...ticks]) if (!items.has(id)) ticks.delete(id);
+    for (const id of [...ticks]) if (!items.has(id) || !isOpen(items.get(id))) ticks.delete(id);
     const n = (s) => every.filter((x) => x.state === s).length;
     bar.set([{ id: 'all', label: t('records.all'), n: every.length }, ...STATES.filter((s) => n(s) || s === filter).map((s) => ({ id: s, label: t(`records.item.${s}`), n: n(s) }))], filter);
     show(bar.el, every.length > 0);
-    const picked = every.filter((x) => ticks.has(x.id) && x.state !== 'sent' && x.state !== 'writing').length;
-    txt(count, every.length ? t('records.batch.count', { n: every.length, sel: ticks.size }) : '');
-    all.checked = rows.length > 0 && rows.every((x) => ticks.has(x.id));
-    all.indeterminate = !all.checked && rows.some((x) => ticks.has(x.id));
-    all.disabled = !rows.length;
+    const open = rows.filter(isOpen);
+    const waits = every.filter(isOpen).length;
+    txt(count, !every.length ? '' : t(ticks.size ? 'records.batch.count' : waits > 1 ? 'records.batch.count_none' : 'records.batch.count_only', { n: every.length, sel: ticks.size }));
+    all.checked = open.length > 0 && open.every((x) => ticks.has(x.id));
+    all.indeterminate = !all.checked && open.some((x) => ticks.has(x.id));
+    all.disabled = !open.length;
     const off = sget('online') === false;
-    for (const b of [bWrite, bSend, bAuto]) {
+    const to = targets();
+    for (const [b, kind, label] of [[bAuto, 'auto', 'records.batch.auto'], [bWrite, 'write', 'records.batch.write_one'], [bSend, 'send', 'records.batch.send_one']]) {
+      const m = to[kind].length;
+      txt(b.querySelector('span'), m ? t('records.batch.with_n', { label: t(label), n: m }) : t(label));
+      show(b, m > 0);
+      b.classList.toggle('ghost', kind === 'write' || (kind === 'send' && to.auto.length > 0));
       if (b.classList.contains('busy')) continue;
-      b.disabled = !picked || off;
-      b.title = off ? t('records.server_offline') : !picked ? t('records.batch.tick_first') : b === bAuto ? t('records.batch.auto_hint') : '';
+      b.disabled = !m || off;
+      b.title = off ? t('records.server_offline') : '';
     }
+    show(autoHint, to.auto.length > 0);
     show(bStop, n('writing') > 0);
-    for (const b of [allBox, bWrite, bSend, bAuto]) show(b, every.length > 0);
+    show(allBox, waits > 1);
     keyed(list, rows, (x) => x.id, make, fill);
     clear(state);
     if (error) state.append(errorBox(error, load));
@@ -376,7 +427,7 @@ export function mountBatch(el, { ws }) {
     else if (!every.length) state.append(emptyBox('addlist', t('records.batch.empty'), t('records.batch.empty_hint'), ws === 't2v' ? '' : btn(t('records.batch.many'), { icon: 'image', onclick: many })));
     else if (!rows.length) state.append(h('p', { class: 'hint' }, t('records.none_filter')));
   }
-  all.addEventListener('change', () => { for (const x of shown()) if (all.checked) ticks.add(x.id); else ticks.delete(x.id); draw(); });
+  all.addEventListener('change', () => { for (const x of shown().filter(isOpen)) if (all.checked) ticks.add(x.id); else ticks.delete(x.id); draw(); });
 
   draw();
   load();

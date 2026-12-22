@@ -130,7 +130,7 @@ export function mountBlocks(el, opt = {}) {
           state ? badge(state.text + (state.state === "run" && state.part ? ` ${Math.round(state.part * 100)}%` : ""), state.tone, state.detail) : null);
         put(li._refs, pictures(b, cards));
         const own = whole && p.whole ? ownerTags(p.whole, b.n, extra, on) : [];
-        put(li._tags, own.map(([text, tone]) => badge(text, tone)), (x.tags || []).filter((g) => !/^(图片|圖片|不送图片|不送圖片)/.test(g)).map((g) => E("span", { class: "chip", text: s2t(g) })));
+        put(li._tags, own.map(([text, tone]) => badge(text, tone)), (x.tags || []).filter((g) => !/^(图片|圖片|不送图片|不送圖片|原片直出)/.test(g)).map((g) => E("span", { class: "chip", text: s2t(g) })));
         put(li._bad, state && state.state === "error" && state.detail ? E("li", { class: "e", text: state.detail }) : null,
           found.filter((i) => i.block === b.n).map((i) => E("li", { class: LEVEL[i.level] === "err" ? "e" : "w", text: i.text })));
       }

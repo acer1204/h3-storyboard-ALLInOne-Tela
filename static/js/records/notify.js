@@ -1,7 +1,7 @@
 // Tells the user that a job ended: mark in the title, optional sound, optional system notification.
 import { get as sget, on as son } from '../core/store.js';
 import { t } from '../core/i18n.js';
-import { ACTIVE, RUNNING, jobTitle, openHash, jobPart } from './common.js';
+import { ACTIVE, RUNNING, jobTitle, learn, openHash, jobPart } from './common.js';
 
 const K_NOTE = 'h3tela.notify';
 const K_SOUND = 'h3tela.sound';
@@ -71,7 +71,7 @@ function look() {
   const next = new Map();
   for (const row of jobs.values()) {
     next.set(row.id, row.state);
-    if (RUNNING.has(row.state)) running = row;
+    if (RUNNING.has(row.state)) { running = row; if (notifyPrefs().notify) learn(row); }
     const before = known && known.get(row.id);
     if (before && ACTIVE.has(before) && !ACTIVE.has(row.state) && row.state !== 'canceled') finished(row);
   }

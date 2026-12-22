@@ -51,15 +51,19 @@ export function mountModels(el, { ws }) {
   const enc = field("text_encoder", t("shell.model.encoder"), select("text_encoder"));
   const vae = field("vae_encode", t("shell.model.vae"), select("vae_encode"));
   const spark = h("input", { type: "checkbox", onchange: (e) => draft.patch(ws, "models.spark", e.target.checked ? "开" : "关", "models") });
-  const again = h("button", { class: "iconbtn", type: "button", title: t("shell.lists.refresh"), "aria-label": t("shell.lists.refresh"), onclick: () => refreshLists(again) }, icon("refresh", 15));
+  const again = h("button", { class: "btn ghost mini", type: "button", onclick: () => refreshLists(again) }, icon("refresh", 14), t("shell.lists.refresh"));
   const state = h("p", { class: "hint", hidden: true });
+  const more = h("details", { class: "fold" }, h("summary", null, t("shell.model.more")),
+    h("div", { class: "sh-models" }, h("p", { class: "hint", style: { margin: 0 } }, t("shell.model.moreHint")), h("div", { class: "sh-modelsub" }, enc.box, vae.box), h("div", { class: "row" }, again)));
   const root = h("div", { class: "sh-models" },
     main.box,
-    h("div", { class: "sh-modelsub" }, enc.box, vae.box),
-    h("div", { class: "row" },
-      h("label", { class: "switch", "data-field": "models.spark", title: t("shell.model.sparkHint") }, spark, t("shell.model.spark")), h("span", { class: "sep" }), again),
-    state);
+    h("div", null, h("label", { class: "switch", "data-field": "models.spark" }, spark, t("shell.model.spark")), h("p", { class: "hint" }, t("shell.model.sparkHint"))),
+    more, state);
   el.append(root);
+  const MORE = ["models.text_encoder", "models.vae_encode"];
+  const onFocus = (e) => { if (e.detail?.ws === ws && MORE.includes(e.detail.field)) more.open = true; };
+  window.addEventListener("h3:focus", onFocus);
+  let opened = false;                                        // what is not "auto" or has a problem is in sight; closing it again is up to the user
 
   const paint = () => {
     const d = draft.get(ws);
@@ -100,12 +104,13 @@ export function mountModels(el, { ws }) {
     showIssues(main.box, main.note, of("checkpoint"), cp?.ascii === false ? t("shell.model.ascii") : missing(m.checkpoint, cps) ? t("shell.model.goneText") : "");
     showIssues(enc.box, enc.note, of("text_encoder"));
     showIssues(vae.box, vae.note, of("vae_encode"));
+    if (!opened && (m.text_encoder !== "自动" || m.vae_encode !== "自动" || (cat && !cps.length) || MORE.some((k) => issues.some((i) => i.field === k)))) more.open = opened = true;
     const locked = check.get(ws)?.effective?.locked || [];
     for (const [key, control] of [["checkpoint", main.control], ["text_encoder", enc.control], ["vae_encode", vae.control], ["spark", spark]]) control.disabled = locked.includes(`models.${key}`);
   };
   const offs = [draft.on(ws, paint), check.on(ws, paint), ...["catalog", "loadErrors"].map((k) => store.on(k, paint))];
   paint();
-  return { unmount: () => { offs.forEach((f) => f()); root.remove(); } };
+  return { unmount: () => { offs.forEach((f) => f()); window.removeEventListener("h3:focus", onFocus); root.remove(); } };
 }
 
 /** LoRA rows, recipe, must-have set and trigger words. Returns {unmount}. */
@@ -143,14 +148,14 @@ export function mountLoras(el, { ws }) {
   const words = h("span", { class: "mono", style: { fontSize: "12px", overflowWrap: "anywhere", flex: 1, minWidth: 0 } });
   const wordsRow = h("div", { class: "sh-note", hidden: true }, icon("key", 15), words,
     h("button", { class: "iconbtn", type: "button", title: t("shell.trig.copy"), "aria-label": t("shell.trig.copy"), onclick: async () => toast((await copy(words.textContent)) ? t("shell.copied") : t("shell.copyFailed"), { kind: "info" }) }, icon("copy", 14)));
+  const mustBox = h("label", { class: "switch", "data-field": "must" }, must, mustText);
+  const trigBox = h("div", null, h("label", { class: "switch", "data-field": "triggers" }, trig, t("shell.trig.on")), h("p", { class: "hint" }, t("shell.trig.hint")));
   const extra = h("p", { class: "hint", hidden: true });
   const note = h("p", { class: "hint", hidden: true });
   const root = h("div", { class: "sh-rows", "data-field": "loras" },
     h("div", { class: "row sh-head" }, h("span", { class: "flabel", style: { margin: 0 } }, t("shell.lora.title"), count), h("span", { class: "sh-hbtns" }, add, more)),
     box, none, note, recipeBox,
-    h("label", { class: "switch", "data-field": "must" }, must, mustText),
-    h("label", { class: "switch", "data-field": "triggers", title: t("shell.trig.hint") }, trig, t("shell.trig.on")),
-    wordsRow, extra);
+    mustBox, trigBox, wordsRow, extra);
   el.append(root);
   const paintRows = loraRows(box, { get: rowsOf, set: (rows) => setRows(rows.map((r) => ({ ...r, strength: clampStrength(r.strength) }))), toggles: true, field: "loras" });
 
@@ -161,6 +166,7 @@ export function mountLoras(el, { ws }) {
     const issues = pf?.issues || [];
     const rows = d.loras || [];
     count.textContent = `${rows.filter((r) => r.on).length} / ${rows.length}`;
+    count.hidden = !rows.length;
     none.hidden = rows.length > 0;
     add.disabled = rows.length >= MAX_ROWS;
     paintRows(issues);
@@ -170,11 +176,14 @@ export function mountLoras(el, { ws }) {
     const recipes = set.lora_recipes || [];
     const lost = d.recipe && !recipes.some((r) => r.id === d.recipe);
     options(recipe, [["", [["", t("shell.recipe.none")], ...recipes.map((r) => [r.id, `${r.name}（${(r.loras || []).length}）`]), ...(lost ? [[d.recipe, t("shell.recipe.gone")]] : [])]]], d.recipe);
-    showIssues(recipeBox, recipeNote, issues.filter((i) => i.field === "recipe"), lost ? t("shell.recipe.goneText") : recipes.length ? "" : t("shell.recipe.hint"));
+    showIssues(recipeBox, recipeNote, issues.filter((i) => i.field === "recipe"), lost ? t("shell.recipe.goneText") : "");
+    recipeBox.hidden = !recipes.length && !d.recipe;         // nothing to choose yet: "manage" in the menu leads to the page that makes them
     must.checked = !!d.must;
     const mustSet = set.lora_must || {};
     mustText.textContent = t("shell.must.on", { n: (mustSet.loras || []).length });
+    mustBox.hidden = !(mustSet.loras || []).length && !mustSet.words;
     trig.checked = !!d.triggers;
+    trigBox.hidden = !(d.must && mustSet.words) && !recipes.find((r) => r.id === d.recipe)?.words;
     words.textContent = pf?.triggers || "";
     wordsRow.hidden = !d.triggers || !pf?.triggers;
     const auto = (pf?.loras || []).filter((l) => l.from !== "stack");

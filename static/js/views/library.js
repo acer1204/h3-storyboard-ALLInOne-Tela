@@ -8,7 +8,7 @@ import { s2t } from '../core/s2t.js';
 import { toast, ask, menu, busy } from '../core/ui.js';
 import {
   btn, chips, txt, show, setPoster, hoverPlay, openViewer, emptyBox, errorBox, loadingBox, openHash, when, moreRow, dropZone, chooseFiles, isLocal,
-  downloadLink, infoText, stateText, wsName, jobTitle, badgeClass, routeArg, baseName,
+  downloadLink, infoText, stateText, wsName, jobWsName, jobTitle, learn, badgeClass, routeArg, baseName,
 } from '../records/common.js';
 import { inParts, run, useFile, undoTrash, restore } from '../records/actions.js';
 import { acceptFor, uploadFiles, fromAsset } from '../records/picker.js';
@@ -67,7 +67,7 @@ function fileCard(api) {
     e.tick.addEventListener('change', () => api.flip(cur));
     e.more = btn(t('records.menu'), { icon: 'more', only: true, onclick: () => menu(e.more, api.menu(cur)) });
     const link = downloadLink(cur.file, cur.name, { only: true });
-    e.foot.append(btn(t('records.use_short'), { icon: 'plus', title: t('records.use'), onclick: () => useFile(cur.file, { name: cur.name, info: cur.info || null }) }), h('span', { class: 'rc-gap' }), link, e.more);
+    e.foot.append(btn(t('records.use'), { icon: 'plus', onclick: () => useFile(cur.file, { name: cur.name, info: cur.info || null }) }), h('span', { class: 'rc-gap' }), link, e.more);
     const card = h('article', { class: 'rc-card' }, e.pic, e.tick, e.no, e.cap, e.sub, e.foot);
     card.rc = e;
     card.set = (x) => { cur = x; };
@@ -129,12 +129,13 @@ function outputPage(el) {
   const status = h('span', { class: 'status', role: 'status' });
   const cKind = chips((v) => { kind = v; limit = BATCH; draw(); }, t('records.filter_kind'));
   const cGroup = chips((v) => { group = v; limit = BATCH; draw(); }, t('records.filter_group'));
+  const groupRow = h('div', { class: 'rc-frow' }, h('span', { class: 'flabel' }, t('records.filter_group')), cGroup.el);
   const bulk = h('div', { class: 'rc-bulk', role: 'toolbar', 'aria-label': t('records.select_mode') });
   const grid = h('div', { class: 'rc-grid' });
   const state = h('div', null);
   const more = moreRow(() => { if (limit < hits().length) { limit += BATCH; draw(); } });
   const panel = h('div', { class: 'panel' }, h('div', { class: 'row rc-tools' }, search, bNew, bSel, bJoin, status),
-    h('div', { class: 'rc-fbar' }, h('div', { class: 'rc-frow' }, h('span', { class: 'flabel' }, t('records.filter_kind')), cKind.el), h('div', { class: 'rc-frow' }, h('span', { class: 'flabel' }, t('records.filter_group')), cGroup.el)),
+    h('div', { class: 'rc-fbar' }, h('div', { class: 'rc-frow' }, h('span', { class: 'flabel' }, t('records.filter_kind')), cKind.el), groupRow),
     bulk, state, grid, more.el);
   el.append(panel);
 
@@ -199,11 +200,12 @@ function outputPage(el) {
     const list = hits();
     cKind.set([{ id: '', label: t('records.all'), n: inGroup.length }, ...KINDS.map((k) => ({ id: k, label: t(`records.kind.${k}`), n: inGroup.filter((x) => x.kind === k).length }))], kind);
     cGroup.set(['', 'film_blocks', 'compare'].map((g) => ({ id: g, label: t(`records.group.${g || 'main'}`), n: all.filter((x) => x.group === g).length })), group);
+    show(groupRow, !!group || all.some((x) => x.group));
     press(bSel, selecting);
     const vids = [...ticks.values()].filter((x) => x.kind === 'video').length;
     bJoin.disabled = !loaded;
     bJoin.title = vids ? t('records.join.with', { n: vids }) : t('records.join.help');
-    txt(status, loaded ? t('records.files_n', { n: list.length, all: all.length, size: fmtBytes(list.reduce((s, x) => s + x.size, 0)) }) + (truncated ? ` ${t('records.truncated')}` : '') : '');
+    txt(status, loaded ? t('records.files_n', { n: list.length, size: fmtBytes(list.reduce((s, x) => s + x.size, 0)) }) + (truncated ? ` ${t('records.truncated')}` : '') : '');
     bulkBar(bulk, selecting, (add) => {
       const n = ticks.size;
       const none = t('records.tick_first');
@@ -339,7 +341,8 @@ function assetPage(el) {
     else {
       box.append(h('p', null, t('records.assets.used_by')));
       const ul = h('ul', { class: 'rc-uses' });
-      for (const r of [...jobs.values()].slice(0, 12)) ul.append(h('li', null, h('span', { class: `badge ${badgeClass(r)}` }, stateText(r)), ' ', `${jobTitle(r)} · ${wsName(r.ws)} · ${when(r.created)}`));
+      await Promise.all([...jobs.values()].slice(0, 12).map(learn));
+      for (const r of [...jobs.values()].slice(0, 12)) ul.append(h('li', null, h('span', { class: `badge ${badgeClass(r)}` }, stateText(r)), ' ', `${jobTitle(r)} · ${jobWsName(r)} · ${when(r.created)}`));
       if (jobs.size > 12) ul.append(h('li', null, t('records.and_more', { n: jobs.size - 12 })));
       if (items) ul.append(h('li', null, t('records.assets.in_items', { n: items })));
       if (drafts.size) ul.append(h('li', null, t('records.assets.in_drafts', { list: [...drafts].map(wsName).join('、') })));
@@ -449,7 +452,8 @@ function trashPage(el) {
   }
   function draw() {
     const local = isLocal();
-    bAll.disabled = !list.length || !local;
+    show(bAll, list.length > 0);
+    bAll.disabled = !local;
     bAll.title = !local ? t('records.local_only') : '';
     txt(status, loaded ? t('records.trash.count', { n: list.length, size: fmtBytes(list.reduce((s, x) => s + (x.bytes || 0), 0)) }) : '');
     keyed(rows, list, (x) => x.id, make, (row, x) => {

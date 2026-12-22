@@ -76,6 +76,17 @@ export function presetSteps(p) {
   const list = Array.isArray(p.knots) ? p.knots : String(p.knots).split(",");
   return list.length - 1;
 }
+const PRESET_IDS = ["turbo8", "std25", "default", "pika6", "remake"];
+/** One name per preset in all modes; the engine calls the same one "加速 LoRA" here and "Turbo 8 步" there. */
+export const presetName = (id, name = "") => (PRESET_IDS.includes(id) ? t(`gen.preset.${id}`) : zh(name || id));
+/** The same name for the text a finished result carries. */
+export function presetText(text) {
+  for (const mode of Object.values(catalog()?.modes || {})) {
+    const hit = (mode.presets || []).find((p) => p.name === text || zh(p.name) === zh(text));
+    if (hit) return presetName(hit.id, hit.name);
+  }
+  return zh(text);
+}
 /** Text of a server list, shown in Traditional Chinese; the value itself is never converted. */
 export const zh = (text) => s2t(String(text ?? ""));
 

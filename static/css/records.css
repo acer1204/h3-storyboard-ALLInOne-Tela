@@ -52,6 +52,8 @@
 .rc-frow{display:flex;align-items:center;gap:10px;min-width:0}
 .rc-frow>.flabel{flex:none;width:34px;margin:0}
 .rc-tagsel{width:auto;max-width:170px;padding:3px 28px 3px 10px;font-size:13px}
+.rc-donebox .rc-head2{margin-bottom:12px}
+.rc-donebox .rc-sec{margin:0}
 .rc-bulk{display:flex;flex-wrap:wrap;gap:8px;align-items:center;position:sticky;top:8px;z-index:6;padding:9px 12px;margin-bottom:14px;border:1px solid var(--acc);border-radius:11px;background:var(--panel);box-shadow:var(--shadow);font-size:13px}
 
 /* ---------- posters and cards ---------- */
@@ -132,10 +134,13 @@ a.rc-title:hover{color:var(--acc)}
 .rc-task.bad small{color:var(--err)}
 
 /* ---------- 生成清單 ---------- */
-.rc-batch .rc-head2{margin-bottom:10px}
+.rc-batch .rc-head2{margin-bottom:4px}
 .rc-items{display:grid;gap:12px;margin-top:14px}
-.rc-item{display:grid;grid-template-columns:150px minmax(0,1fr);gap:16px;border:1px solid var(--line);border-radius:11px;padding:13px;background:var(--bg)}
-.rc-item .rc-line .rc-title{font-size:14px}
+.rc-item{display:grid;grid-template-columns:110px minmax(0,1fr);gap:14px;border:1px solid var(--line);border-radius:11px;padding:13px;background:var(--bg)}
+.rc-item.rc-nopic{grid-template-columns:minmax(0,1fr)}
+.rc-item .rc-line .rc-title{font-size:14px;flex:1 1 6em;min-width:0}
+.rc-item .rc-line .rc-gap{display:none}
+.rc-batch>.hint{margin:0 0 12px}
 .rc-item .badge{text-decoration:none}
 .rc-item-p{display:grid;grid-template-columns:1fr 1fr;gap:5px}
 .rc-item-p.one{grid-template-columns:1fr}
@@ -252,7 +257,9 @@ html:has(.rc-view[open]){overflow:hidden}
   .rc-ibtn{min-width:40px;min-height:40px}
   .rc details>summary,.rc-det>summary{padding:10px 0}
   .rc-foot2{gap:0;padding:4px 0}
+  .rc-jobs .rc-foot2{flex-wrap:wrap}
   .rc-foot2 .btn:not(.rc-ibtn){padding:4px 8px;margin-left:4px}
+  .rc-jobs .rc-foot2 .btn:not(.rc-ibtn){flex:1 1 100%;margin:0 6px}
   .rc-foot2 .rc-ibtn{flex:1 1 40px;min-width:36px;padding:4px 0 !important;justify-content:center}
   .rc-cap{padding-top:12px;margin-bottom:-4px;padding-bottom:4px}
   .rc-item .rc-line{gap:4px}
@@ -270,7 +277,6 @@ html:has(.rc-view[open]){overflow:hidden}
 .rc-rate .fchip.on{background:var(--btn);color:var(--btnfg);border-color:var(--btn)}
 .rc-rword{margin:0 0 0 4px}
 .rc-foot2 .btn.on{color:var(--acc);font-weight:700}
-.xp{max-width:920px}
 .xp-mine{min-height:150px}
 .xp-count{display:block;text-align:right}
 .xp-rules,.xp-others{list-style:none;margin:12px 0 0;padding:0}

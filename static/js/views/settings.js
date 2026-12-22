@@ -10,11 +10,12 @@ import * as events from "../core/events.js";
 import { loadSettings, setSetting } from "../core/settings.js";
 import { ask, busy, emptyState, toast } from "../core/ui.js";
 import { themeSwitch } from "../shell/theme.js";
+import { lockedWhy } from "../shell/local.js";
 
 const TABS = ["general", "service", "skills", "space"];
 const panel = (title, text, ...content) => h("section", { class: "panel" }, h("h2", null, title), text && h("p", { class: "ph" }, text), content);
 const isLocal = () => !!store.get("about")?.local;
-const lockNote = () => h("div", { class: "sh-note" }, icon("lock", 16), h("span", null, t("shell.why.local")));
+const lockNote = () => h("div", { class: "sh-note" }, icon("lock", 16), h("span", null, lockedWhy()));
 
 // ---------------------------------------------------------------- general
 
@@ -56,7 +57,8 @@ function tabGeneral(el) {
 // ---------------------------------------------------------------- services and config.json
 
 const GROUPS = [
-  ["conn", ["comfy_url", "llm_url", "llm_api_key", "llm_model", "llm_ctx", "llm_shares_gpu"]],
+  ["comfy", ["comfy_url"]],
+  ["ai", ["llm_url", "llm_api_key", "llm_model", "llm_ctx", "llm_shares_gpu"]],
   ["folders", ["media_root", "input_root", "skills_dir", "ffmpeg", "pack_roots", "data_dir"]],
   ["net", ["bind", "port", "allowed_hosts", "local_actions"]],
   ["limits", ["max_frames", "mem_warn_gb", "gpu_free_mb", "max_upload_mb", "min_free_gb"]],
@@ -66,6 +68,7 @@ const LISTS = new Set(["pack_roots", "allowed_hosts"]);
 const NUMBERS = new Set(["llm_ctx", "port", "max_frames", "mem_warn_gb", "gpu_free_mb", "max_upload_mb", "min_free_gb"]);
 const CHOICES = { llm_shares_gpu: ["auto", "yes", "no"], local_actions: ["auto", "true", "false"] };
 
+/** run() -> {ok, text}; ok null = nothing is wrong, it is only not set up. */
 function serviceTest(title, run) {
   const out = h("p", { class: "status", role: "status" }, t("shell.test.not"));
   const btn = h("button", { class: "btn ghost", type: "button", onclick: async () => {
@@ -73,7 +76,7 @@ function serviceTest(title, run) {
     out.textContent = t("shell.test.run");
     try {
       const { ok, text } = await busy(btn, run());
-      out.className = `status ${ok ? "ok" : "bad"}`;
+      out.className = `status ${ok === null ? "warn" : ok ? "ok" : "bad"}`;
       out.textContent = text;
     } catch (err) { out.className = "status bad"; out.textContent = err.message; }
   } }, icon("bolt", 16), title);
@@ -93,19 +96,28 @@ function tabService(el) {
     const a = await api.get("/api/llm/status?fresh=1");
     models = a.models || [];
     paintModels();
-    if (!a.configured) return { ok: false, text: t("shell.test.llmUnset") };
+    if (!a.configured) return { ok: null, text: t("shell.test.llmUnset") };
     if (!a.ok) return { ok: false, text: a.message || t("shell.test.llmDown") };
-    const facts = [a.model, t("shell.test.ctx", { n: Math.round((a.n_ctx || 0) / 1024) }), t(a.vision ? "shell.test.vision" : "shell.test.noVision"), t(`shell.tier.${a.tier}`)];
+    const facts = [t("shell.test.llmOk", { model: a.model }), t("shell.test.ctx", { n: Math.round((a.n_ctx || 0) / 1024) }), t(a.vision ? "shell.test.vision" : "shell.test.noVision"), t(`shell.tier.${a.tier}`)];
     return { ok: a.tier !== "too_small", text: `${facts.join(" · ")}${models.length > 1 ? `\n${t("shell.test.models", { list: models.map((m) => m.id || m).join(", ") })}` : ""}` };
   });
   testLlm.lastChild.style.whiteSpace = "pre-line";
   const datalist = h("datalist", { id: "llm-models" });
   const paintModels = () => clear(datalist).append(...models.map((m) => h("option", { value: m.id || m })));
 
+  const missingRoots = () => { const r = store.get("status")?.roots; return r ? ["media", "input", "ffmpeg"].filter((k) => !r[k]) : []; };
   const roots = h("div", { class: "sh-rows sh-gap" });
   const paintRoots = () => {
-    const r = store.get("status")?.roots;
-    clear(roots).append(...(r ? ["media", "input", "ffmpeg"].filter((k) => !r[k]).map((k) => h("div", { class: "sh-note warn" }, icon("warn", 16), h("span", null, t(`shell.root.${k}`)))) : []));
+    clear(roots).append(...missingRoots().map((k) => h("div", { class: "sh-note warn" }, icon("warn", 16), h("span", null, t(`shell.root.${k}`)))));
+  };
+
+  const steps = h("div");
+  const paintSteps = () => {
+    const st = store.get("status");
+    clear(steps);
+    if (store.get("online") === false || !st || st.comfy.online) return;
+    const list = ["open", "wait", ...(isLocal() ? ["address"] : []), "test"];
+    steps.append(panel(t("shell.start.title"), "", h("ol", { class: "sh-credits" }, list.map((k) => h("li", null, t(`shell.start.${k}`))))));
   };
 
   const state = h("span", { class: "hint", role: "status", style: { margin: 0 } });
@@ -126,8 +138,9 @@ function tabService(el) {
       build();
       toast((a.restart || []).length ? t("shell.cfg.restart", { list: a.restart.map((k) => t(`shell.cfg.${k}`)).join("、") }) : t("shell.saved"), { kind: (a.restart || []).length ? "warn" : "ok", ms: (a.restart || []).length ? 0 : undefined });
     } catch (err) {
-      toast(err.message, { kind: "error" });
-      const f = inputs[err.details?.field];
+      const key = err.details?.field;                         // the server names the key of config.json
+      toast(inputs[key] ? err.message.replace(`設定 ${key} `, `「${t(`shell.cfg.${key}`)}」`) : err.message, { kind: "error" });
+      const f = inputs[key];
       if (f) { f.closest(".fld").classList.add("bad"); f.focus(); }
     }
   } }, icon("save", 16), t("shell.cfg.save"));
@@ -179,13 +192,13 @@ function tabService(el) {
   function build() {
     if (dead) return;
     if (!store.get("about") && !error && !conf) { clear(formBox).append(h("section", { class: "panel" }, emptyState({ kind: "loading", text: t("shell.loading") }))); return; }
-    if (store.get("about") && !isLocal()) { clear(formBox).append(panel(t("shell.cfg.title"), t("shell.cfg.text"), lockNote())); return; }
+    if (store.get("about") && !isLocal()) { clear(formBox).append(panel(t("shell.cfg.title"), "", h("div", { class: "sh-gap" }, lockNote()))); return; }
     if (!conf) {
       clear(formBox).append(h("section", { class: "panel" }, error ? emptyState({ kind: "error", title: t("shell.cfg.failed"), text: error.message, action: { label: t("shell.retry"), run: load } }) : emptyState({ kind: "loading", text: t("shell.loading") })));
       return;
     }
     clear(formBox).append(datalist, h("section", { class: "panel" }, h("h2", null, t("shell.cfg.title")), h("p", { class: "ph" }, t("shell.cfg.text")),
-      GROUPS.map(([id, keys], i) => h("details", { class: "fold sh-cfg", open: i < 2 }, h("summary", null, h("b", null, t(`shell.cfgg.${id}`))), h("div", { class: "grid sh-wide" }, keys.map(field)))),
+      GROUPS.map(([id, keys], i) => h("details", { class: "fold sh-cfg", open: i < 2 || (id === "folders" && missingRoots().length > 0) }, h("summary", null, h("b", null, t(`shell.cfgg.${id}`))), h("div", { class: "grid sh-wide" }, keys.map(field)))),
       h("div", { class: "row sh-gap sh-savebar" }, save, undo, state)));
     count();
   }
@@ -194,9 +207,10 @@ function tabService(el) {
     try { conf = await api.get("/api/config"); error = null; } catch (err) { error = err; }
     build();
   }
-  el.append(panel(t("shell.test.title"), t("shell.test.text"), h("div", { class: "grid sh-wide" }, testComfy, testLlm), roots), formBox);
-  const offs = [store.on("status", paintRoots), store.on("about", () => { if (!conf) load(); })];
+  el.append(steps, panel(t("shell.test.title"), t("shell.test.text"), h("div", { class: "grid sh-wide sh-gap" }, testComfy, testLlm), roots), formBox);
+  const offs = [store.on("status", () => { paintRoots(); paintSteps(); }), store.on("online", paintSteps), store.on("about", () => { paintSteps(); if (!conf) load(); })];
   paintRoots();
+  paintSteps();
   build();
   load();
   const stop = () => { dead = true; offs.forEach((f) => f()); };
@@ -218,7 +232,7 @@ function tabSkills(el) {
   const badge = (s) => h("span", { class: `badge ${SKILL_BADGE[s] || "b-mut"}` }, t(`shell.skill.${s}`));
   const paint = (d) => {
     if (dead) return;
-    const again = h("button", { class: "btn ghost mini", type: "button", disabled: !isLocal(), title: isLocal() ? null : t("shell.why.local"), onclick: async () => {
+    const again = h("button", { class: "btn ghost mini", type: "button", disabled: !isLocal(), title: isLocal() ? null : lockedWhy(), onclick: async () => {
       try { paint(await busy(again, api.post("/api/skills/reload", {}))); toast(t("shell.skill.reloaded"), { kind: "ok" }); } catch (err) { toast(err.message, { kind: "error" }); }
     } }, icon("refresh", 14), t("shell.skill.reload"));
     const scroll = (node) => h("div", { style: { overflowX: "auto" } }, node);
@@ -251,7 +265,7 @@ function tabSpace(el) {
   const box = h("div");
   el.append(box);
   const load = async () => {
-    if (store.get("about") && !isLocal()) { clear(box).append(panel(t("shell.space.title"), t("shell.space.text"), lockNote())); return; }
+    if (store.get("about") && !isLocal()) { clear(box).append(panel(t("shell.space.title"), t("shell.space.text"), h("div", { class: "sh-gap" }, lockNote()))); return; }
     if (!data) clear(box).append(h("div", { class: "panel" }, emptyState({ kind: "loading", text: t("shell.space.loading") })));
     try { data = await api.get("/api/cleanup"); } catch (err) {
       if (!dead) clear(box).append(h("div", { class: "panel" }, emptyState({ kind: "error", title: t("shell.space.failed"), text: err.message, action: { label: t("shell.retry"), run: load } })));

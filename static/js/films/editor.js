@@ -172,6 +172,8 @@ export function mountBlockEditor(el, { onSelect, onBack }) {
     u.push.hidden = i >= work.blocks.length - 1;
     if (!pendingPrompt && !u.promptBox.contains(document.activeElement)) { const text = promptOf(d(), b); if (editor.get() !== text) editor.set(text); }
     u.promptWrap.hidden = b.passthrough;
+    const film = !!cards["video:1"];                 // both switches are about the source film
+    u.pass.hidden = !film && !b.passthrough; u.video.hidden = !film;
     u.gen.hidden = b.passthrough; u.pass.box.checked = b.passthrough; u.passHint.hidden = !b.passthrough;
     u.picMode.set(b.pictures === null ? "all" : b.pictures.length ? "some" : "none");
     const nums = [...new Set([...cardList(cards).map((x) => x[1]), ...(b.pictures || [])])].sort((x, y) => x - y);
@@ -188,7 +190,7 @@ export function mountBlockEditor(el, { onSelect, onBack }) {
     }
     u.join.set(b.transition ? "fade" : b.continue || b.relay ? "continue" : "cut");
     u.fadeBox.hidden = !b.transition; u.fade.set(b.transition || 12);
-    const why = i === 0 ? t("films.ed.join_first") : (b.continue || b.relay) && d().form.mode !== "multi" ? t("films.ed.join_multi") : (b.continue || b.relay || b.transition) && d().form.md.render === "whole" ? t("films.ed.join_whole") : "";
+    const why = i === 0 ? t("films.ed.join_first") : (b.continue || b.relay) && d().form.mode !== "multi" ? t("films.ed.join_multi") : (b.continue || b.relay || b.transition) && d().form.md.render === "whole" ? t("films.ed.join_whole") : t(b.transition ? "films.ed.how_fade" : b.continue || b.relay ? "films.ed.how_cont" : "films.ed.how_cut");
     u.joinHint.textContent = why; u.joinHint.hidden = !why;
     u.join.el.querySelectorAll("button").forEach((x, k) => { x.disabled = i === 0 && k > 0; });
     put(u.first, E("option", { value: "0" }, t("films.ed.first_none")), [...new Set([...cardList(cards).map((x) => x[1]), ...(b.first ? [b.first] : [])])].map((x) => E("option", { value: String(x) }, cardLabel(`image:${x}`, cards[`image:${x}`]))));

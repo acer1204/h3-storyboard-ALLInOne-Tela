@@ -125,7 +125,7 @@ def read(ctx: Any, card: str) -> dict[str, Any]:
     app = ctx.app
     entry = ctx.draft["cards"].get(card)
     if entry is None or not card.startswith("image:"):
-        raise ApiError(400, "bad_field", "請選一張圖卡", {"field": f"cards.{card}"})
+        raise ApiError(400, "bad_field", "請選一張圖片", {"field": f"cards.{card}"})
     role = entry["role"]
     model = app.prompts.llm.status()["model"]
     raw = json.dumps([FORMAT, _ident(app, entry["file"]), role, model])
@@ -143,7 +143,7 @@ def read(ctx: Any, card: str) -> dict[str, Any]:
             app.store.write_json(path, found)
         return found
 
-    found = ctx.step(f"card:{card}", key, work, f"看圖卡 {number}")
+    found = ctx.step(f"card:{card}", key, work, f"正在看圖片 {number}")
     return {"json": found, "looks": looks_of(found, role, number)}
 
 

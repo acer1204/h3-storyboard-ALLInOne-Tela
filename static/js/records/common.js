@@ -1,7 +1,7 @@
 // Shared helpers of the records views: states, pictures, players, small dialogs.
 import { get as sget, on as son } from '../core/store.js';
 import { get, post, fileUrl, thumbUrl } from '../core/api.js';
-import { h, clear, fmtBytes, fmtDate, fmtDur } from '../core/dom.js';
+import { h, clear, debounce, fmtBytes, fmtDate, fmtDur } from '../core/dom.js';
 import { t, has } from '../core/i18n.js';
 import { toast, ask } from '../core/ui.js';
 import { s2t } from '../core/s2t.js';
@@ -60,7 +60,7 @@ export function rateBar(value, onPick) {
     onclick: () => { const next = value() === n ? 0 : n; mark(next); onPick(next); } }, String(n)));
   const mark = (now) => {
     keys.forEach((b, i) => { b.classList.toggle('on', i + 1 === now); b.setAttribute('aria-pressed', String(i + 1 === now)); });
-    txt(word, now ? t(`records.rate_${now}`) : t('records.unrated'));
+    txt(word, now ? t(`records.rate_${now}`) : t('records.rate_scale'));
   };
   el.append(...keys, word);
   mark(value());
@@ -200,8 +200,99 @@ export function setBadge(el, row) {
   txt(el, stateText(row));
 }
 
+// ---- what an untitled job is called, and which page a storyboard came from.
+// The rows of the server have neither the text nor the source, so a job is read once and the answer is kept.
+
+const K_SAID = 'h3tela.said';
+const NAME = 22;
+const said = new Map((() => { try { return JSON.parse(localStorage.getItem(K_SAID) || '[]'); } catch { return []; } })());
+const asked = new Map();
+const line = [];
+const hearers = new Set();
+let reading = 0;
+const tell = debounce(() => {
+  try { localStorage.setItem(K_SAID, JSON.stringify([...said].slice(-400))); } catch { /* storage is full: only slower */ }
+  for (const fn of [...hearers]) fn();
+}, 60);
+
+/** Calls fn when names became known; returns the way to stop. */
+export function onNames(fn) {
+  hearers.add(fn);
+  return () => hearers.delete(fn);
+}
+
+/** First words of a wish or a prompt, without the field names and tags of a prompt. */
+function brief(text, prompt) {
+  let s = String(text || '');
+  if (prompt) s = s2t(s.split(/^\s*(?:detailed_description|integrated_multimodal_description)\s*:/im)[1] || s).replace(/^\s*[a-z]+(?:_[a-z]+)+\s*:/gim, ' ').replace(/\[[^\]]*\]/g, ' ');
+  s = s.replace(/<(picture|video|audio)\s+(\d+)>/gi, (_, k, n) => t(`records.card.${{ p: 'image', v: 'video', a: 'audio' }[k[0].toLowerCase()]}`, { n }))
+    .replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  const all = [...s.replace(/[，。、,.;；\s]+$/, '')];
+  return all.length > NAME ? `${all.slice(0, NAME).join('')}…` : all.join('');
+}
+
+/** Name of a draft without a title: 想拍什麼 when the prompt came from it, else the prompt. */
+export function draftName(d) {
+  const f = d.form || {};
+  if (f.md && f.md.text) return String(f.md.name || '').replace(/\.(md|markdown|txt)$/i, '');
+  const wish = brief(d.ai && d.ai.wish);
+  const prompt = String(f.prompt || '').trim();
+  if (wish && (!prompt || (d.stamp && d.stamp.job))) return wish;
+  return brief(prompt, true) || wish;
+}
+
+/** story and rfilm write a storyboard, which is sent as md. */
+function sourceOf(job) {
+  if (job.ws !== 'md' || !(job.draft.stamp && job.draft.stamp.job)) return job.ws;
+  return job.draft.form.mode === 'replace' ? 'rfilm' : 'story';
+}
+
+/** Resolves when name and source of the row are known, or cannot be read. */
+export function learn(row) {
+  if (!row || !row.id || row.draft || said.has(row.id) || (row.title && row.ws !== 'md')) return Promise.resolve();
+  if (!asked.has(row.id)) asked.set(row.id, new Promise((done) => { line.push([row.id, done]); read(); }));
+  return asked.get(row.id);
+}
+
+async function read() {
+  if (reading >= 3 || !line.length) return;
+  reading += 1;
+  const [id, done] = line.shift();
+  try {
+    const job = await get(`/api/history/${encodeURIComponent(id)}`);
+    said.set(id, { name: draftName(job.draft), ws: sourceOf(job) });
+    asked.delete(id);
+    tell();
+  } catch (e) {
+    if (e.status !== 404) setTimeout(() => asked.delete(id), 10000);        // asked again by a later draw
+  }
+  reading -= 1;
+  done();
+  read();
+}
+
 export function jobTitle(row) {
-  return row.title || t('records.untitled', { ws: wsName(row.ws) });
+  if (row.title) return row.title;
+  learn(row);
+  const name = row.draft ? draftName(row.draft) : (said.get(row.id) || {}).name;
+  return name || t('records.untitled', { ws: jobWsName(row) });
+}
+
+/** The title as a file name without its extension. */
+export function fileTitle(row) {
+  return jobTitle(row).replace(/[\\/:*?"<>|]+/g, ' ').replace(/…$/, '').trim() || row.ws;
+}
+
+/** The page a job was made on: md, story or rfilm for a storyboard, else its workspace. */
+export function jobWs(row) {
+  if (row.ws !== 'md') return row.ws;
+  if (row.draft) return sourceOf(row);
+  learn(row);
+  return (said.get(row.id) || {}).ws || 'md';
+}
+
+export function jobWsName(row) {
+  return wsName(jobWs(row));
 }
 
 export function sizeText(row) {

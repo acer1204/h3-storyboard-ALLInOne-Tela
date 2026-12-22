@@ -48,7 +48,7 @@ def check_setting(key: str, value: Any) -> Any:
     elif key == "vram_budget":
         text = text.lower().replace(" ", "") or "auto"
         if not re.fullmatch(r"auto|unlimited|[0-9]+(\.[0-9]+)?(gb|g|mb|m)?", text):
-            raise _bad(key, "顯存預算要是 auto、unlimited 或像 9.5gb 的數字")
+            raise _bad(key, "顯示卡記憶體上限要是 auto、unlimited 或像 9.5gb 的數字")
         if text[-1].isdigit():
             text += "gb"
     elif key in ("preload_codecs", "spark_reuse", "text_quant"):

@@ -94,7 +94,7 @@ class Client:
     def _connect(self, timeout: float) -> tuple[http.client.HTTPConnection, str]:
         url = str(self.app.cfg.llm_url or "").strip()
         if not url:
-            raise ApiError(503, "llm_unset", "尚未設定語言模型。請在設定填入 LLM 位址")
+            raise ApiError(503, "llm_unset", "還沒設定 AI（語言模型）。請到「系統設定」填入「AI 位址」")
         try:
             parts = urlsplit(url if "://" in url else "http://" + url)
             host, port = parts.hostname or "", parts.port
@@ -153,17 +153,17 @@ class Client:
                 out["vision"] = any(c in ("multimodal", "vision", "image") for c in caps)
             out["tier"] = budget.tier(out["n_ctx"])
             if not out["model"]:
-                out["message"] = "語言模型伺服器沒有列出模型，請在設定填入模型名稱"
+                out["message"] = "語言模型伺服器沒有列出模型，請到「系統設定」填入「AI 模型名稱」"
             elif out["tier"] == "too_small":
-                out["message"] = f"語言模型的上下文太小（{out['n_ctx']}），請調到 16K 以上，建議 32K"
+                out["message"] = f"AI 可讀長度太短（{out['n_ctx']} tokens），請把語言模型的 context 調到 16K 以上，建議 32K"
             else:
                 out["ok"] = True
                 if cfg.llm_model and out["models"] and cfg.llm_model not in out["models"]:
                     out["message"] = "設定的模型不在伺服器的清單裡"
                 elif out["n_ctx_source"] == "assumed":
-                    out["message"] = f"伺服器沒有回報上下文長度，先以 {out['n_ctx']} 計算；可在設定填入 llm_ctx"
+                    out["message"] = f"語言模型沒有回報可讀長度，先以 {out['n_ctx']} tokens 計算；可以在「系統設定」填入「AI 可讀長度」"
                 elif out["tier"] == "lean":
-                    out["message"] = "上下文較小，會使用精簡的技能內容"
+                    out["message"] = "可讀長度較短，會用精簡的寫作規則"
         except ApiError as error:
             out["message"] = error.message
         with self._lock:
@@ -187,7 +187,7 @@ class Client:
         if not found["ok"]:
             found = self.status(fresh=True)
         if not found["configured"]:
-            raise ApiError(503, "llm_unset", "尚未設定語言模型。請在設定填入 LLM 位址")
+            raise ApiError(503, "llm_unset", "還沒設定 AI（語言模型）。請到「系統設定」填入「AI 位址」")
         if not found["ok"]:
             raise ApiError(502, "llm_error", found["message"] or "語言模型無法使用")
         return found

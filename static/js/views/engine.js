@@ -8,6 +8,7 @@ import * as events from "../core/events.js";
 import * as store from "../core/store.js";
 import { ask, busy, emptyState, toast } from "../core/ui.js";
 import { go } from "../core/router.js";
+import { lockedWhy } from "../shell/local.js";
 
 const LOCAL_KEYS = ["path", "cache_dir", "port", "extra_args"];
 const BADGE = { idle: "b-ok", parked: "b-ok", busy: "b-run", loading: "b-warn", stopped: "b-mut", missing: "b-err", unknown: "b-mut" };
@@ -33,37 +34,40 @@ export function mount(el) {
     if (!dead) load();
   };
   const btn = (kind, ic, label, run) => { const b = h("button", { class: `btn ${kind}`, type: "button", onclick: () => run(b) }, icon(ic, 16), label); return b; };
-  const bRecheck = btn("ghost", "refresh", t("shell.eng.recheck"), (b) => act(b, "/api/engine/recheck", {}));
-  const bFree = btn("", "broom", t("shell.eng.free"), (b) => act(b, "/api/engine/free", {}));
-  const bComfy = btn("ghost", "engine", t("shell.eng.comfyFree"), (b) => act(b, "/api/comfy/free", {}));
-  const bStop = btn("ghost danger", "stop", t("shell.eng.stop"), async (b) => {
+  const bRecheck = btn("ghost mini", "refresh", t("shell.eng.recheck"), (b) => act(b, "/api/engine/recheck", {}));
+  const bFree = btn("ghost mini", "broom", t("shell.eng.free"), (b) => act(b, "/api/engine/free", {}));
+  const bComfy = btn("ghost mini", "engine", t("shell.eng.comfyFree"), (b) => act(b, "/api/comfy/free", {}));
+  const bStop = btn("ghost mini danger", "stop", t("shell.eng.stop"), async (b) => {
     const running = store.get("status")?.tela?.state === "busy";
     const r = await ask({ title: t("shell.eng.stop"), body: t(running ? "shell.eng.stopBusy" : "shell.eng.stopText"),
       buttons: [{ id: "cancel", label: t("shell.cancel"), kind: "ghost" }, { id: "ok", label: t("shell.eng.stop"), kind: "danger" }] });
     if (r) act(b, "/api/engine/stop", { confirm: true });
   });
-  const whyText = h("p", { class: "hint", hidden: true });
+  const acts = [["free", bFree], ["comfyFree", bComfy], ["recheck", bRecheck], ["stop", bStop]].map(([id, b]) => ({ id, b, text: h("p", { class: "hint", style: { margin: 0 } }) }));
+  /** Beside a button stands when to press it, or why it cannot be pressed now. */
+  const actions = h("table", { class: "sh-table sh-gap" }, h("tbody", null, acts.map(({ b, text }) => h("tr", null, h("td", { style: { width: "1%", whiteSpace: "nowrap" } }, b), h("td", { style: { verticalAlign: "middle" } }, text)))));
+  const allow = (id, why, off) => { const a = acts.find((x) => x.id === id); a.b.disabled = off || !!why; a.text.textContent = why || t(`shell.eng.hint.${id}`); };
 
   function paintStatus() {
     const st = store.get("status");
     const tela = st?.tela || data?.status || { state: "unknown" };
-    const state = st && !st.comfy.online ? "unknown" : tela.state || "unknown";
+    const lost = store.get("online") === false, away = lost || (st && !st.comfy.online);
+    const state = away ? "unknown" : tela.state || "unknown";
+    const noPlugin = !away && !!st && !st.plugin.ok;
     const kv = (k, v) => v && [h("dt", null, k), h("dd", null, v)];
     clear(statusBox).append(
-      h("div", { class: "row" }, h("span", { class: `badge ${BADGE[state] || "b-mut"}` }, t(`shell.tela.${state}`)), h("span", { style: { color: "var(--mut)", fontSize: "13.5px" } }, t(`shell.telaText.${st && !st.comfy.online ? "offline" : state}`))),
-      tela.error ? h("div", { class: "sh-note bad sh-gap" }, icon("error", 16), h("span", null, s2t(tela.error))) : "",
+      h("div", { class: "row" }, h("span", { class: `badge ${BADGE[state] || "b-mut"}` }, noPlugin ? t("shell.eng.noPlugin") : t(lost ? "shell.st.server" : away ? "shell.st.comfyDown" : `shell.tela.${state}`)), h("span", { style: { color: "var(--mut)", fontSize: "13.5px" } }, noPlugin ? t("shell.ban.plugin") : t(lost ? "shell.why.server" : `shell.telaText.${away ? "offline" : state}`))),
+      tela.error && !noPlugin && !away ? h("div", { class: "sh-note bad sh-gap" }, icon("error", 16), h("span", null, s2t(tela.error))) : "",
       h("dl", { class: "sh-kv sh-gap" }, kv(t("shell.eng.version"), tela.version && `${tela.version}${tela.update ? `（${t("shell.eng.hasUpdate")}）` : ""}`),
-        kv(t("shell.eng.source"), s2t(tela.source)), kv("ComfyUI", st && (st.comfy.online ? st.comfy.version || t("shell.st.comfyUp") : t("shell.st.comfyDown"))),
+        kv(t("shell.eng.source"), s2t(tela.source)), kv("ComfyUI", st && (st.comfy.online ? st.comfy.version || t("shell.st.comfyUp") : t("shell.eng.comfyOff"))),
         kv(t("shell.eng.plugin"), st && (st.plugin.ok ? st.plugin.version || t("shell.eng.there") : st.comfy.online ? t("shell.eng.noPlugin") : ""))));
-    const off = store.get("online") === false || !st?.comfy.online;
-    const why = off ? t(store.get("online") === false ? "shell.why.server" : "shell.why.comfy") : state === "missing" ? t("shell.why.noEngine") : "";
-    bFree.disabled = !!why || state === "busy" || state === "stopped";
-    bStop.disabled = !!why || state === "stopped" || !local();
-    bComfy.disabled = off;
-    bRecheck.disabled = off;
-    const lines = [why, !why && state === "busy" && t("shell.why.busy"), !why && state === "stopped" && t("shell.why.stopped"), !local() && store.get("about") && t("shell.why.stopLocal")].filter(Boolean);
-    whyText.textContent = lines.join(" ");
-    whyText.hidden = !lines.length;
+    const off = lost || !st?.comfy.online;
+    actions.hidden = !!away;                                 // nothing to press before ComfyUI is back
+    const none = off ? "" : state === "missing" ? t("shell.why.noEngine") : state === "stopped" ? t("shell.why.stopped") : "";
+    allow("free", none || (state === "busy" ? t("shell.why.busy") : ""), off);
+    allow("comfyFree", "", off);
+    allow("recheck", "", off);
+    allow("stop", none || (store.get("about") && !local() ? lockedWhy() : ""), off);
     paintDownload(state);
   }
 
@@ -75,13 +79,14 @@ export function mount(el) {
       g?.total_mb ? h("div", { class: "sh-meter" }, h("div", { class: "row" }, h("span", null, t("shell.eng.vram")), h("span", { class: "sep" }), h("b", { class: "num" }, `${gb(g.used_mb)} / ${gb(g.total_mb)} GB`)),
         h("div", { class: "bar", role: "progressbar", "aria-label": t("shell.eng.vram"), "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": Math.round(part * 100) }, h("i", { style: { width: `${Math.round(part * 100)}%` } })))
         : h("p", { class: "hint" }, t("shell.eng.noGpu")),
+      g?.total_mb && ["idle", "busy"].includes(store.get("status")?.tela?.state) ? h("p", { class: "hint" }, t("shell.eng.vramOk")) : "",
       gpus.length ? h("ul", { class: "hint", style: { paddingLeft: "18px", marginBottom: 0 } }, gpus.map((x) => h("li", null, `${x.index}: ${x.name} · ${gb(x.mem_total)} GB`))) : "");
   }
 
   function paintDownload(state) {
     const job = store.get("status")?.tela?.job;
     const running = job && !["idle", "done", "error", "cancelled", "canceled", ""].includes(job.state);
-    dlBox.hidden = !(running || state === "missing");
+    dlBox.hidden = !(running || (state === "missing" && store.get("status")?.plugin.ok));
     if (dlBox.hidden) return;
     const start = h("button", { class: "btn", type: "button", disabled: !local(), onclick: async () => {
       const r = await ask({ title: t("shell.dl.title"), body: t("shell.dl.confirm"), buttons: [{ id: "cancel", label: t("shell.cancel"), kind: "ghost" }, { id: "ok", label: t("shell.dl.start") }] });
@@ -92,7 +97,7 @@ export function mount(el) {
     clear(dlBox).append(h("section", { class: "panel" }, h("h2", null, t("shell.dl.title")), h("p", { class: "ph" }, t("shell.dl.text")),
       running ? [h("div", { class: `bar${done ? "" : " wait"}` }, h("i", { style: { width: `${Math.round(done * 100)}%` } })), h("p", { class: "status" }, `${s2t(job.text || "")} ${done ? `${Math.round(done * 100)}%` : ""}`)] : "",
       job && ["error"].includes(job.state) ? h("p", { class: "hint bad" }, s2t(job.text || "")) : "",
-      h("div", { class: "row sh-gap" }, running ? cancel : start), local() ? "" : h("p", { class: "hint" }, t("shell.why.local"))));
+      h("div", { class: "row sh-gap" }, running ? cancel : start), local() ? "" : h("p", { class: "hint" }, lockedWhy())));
   }
 
   // ---- settings: each control saves on change and then shows what the engine has accepted
@@ -120,11 +125,12 @@ export function mount(el) {
   };
   const select = (key) => { const s = h("select", { class: "inp", onchange: () => send(key, s.value, s) }); return s; };
   const text = (key, type = "text") => { const i = h("input", { class: "inp", type, autocomplete: "off", spellcheck: false, onchange: () => send(key, type === "number" ? Number(i.value) || 0 : i.value.trim(), i) }); return i; };
-  const localHint = h("div", { class: "sh-note", hidden: true }, icon("lock", 15), h("span", null, t("shell.why.localFields")));
+  const localText = h("span");
+  const localHint = h("div", { class: "sh-note sh-gap", hidden: true }, icon("lock", 15), localText);
   const form = h("div", null,
-    h("div", { class: "grid sh-wide" }, field("gpu", select("gpu")), field("gpu_limit", select("gpu_limit")), field("vram_budget", select("vram_budget")),
-      field("preload_codecs", select("preload_codecs")), field("spark_reuse", select("spark_reuse")), field("text_quant", select("text_quant"))),
-    h("details", { class: "fold sh-gap" }, h("summary", null, t("shell.eng.advanced")), localHint,
+    h("div", { class: "grid sh-wide" }, field("gpu", select("gpu")), field("gpu_limit", select("gpu_limit")), field("vram_budget", select("vram_budget"))),
+    h("details", { class: "fold sh-gap" }, h("summary", null, t("shell.eng.advanced")),
+      h("div", { class: "grid sh-wide sh-gap" }, field("preload_codecs", select("preload_codecs")), field("spark_reuse", select("spark_reuse")), field("text_quant", select("text_quant"))), localHint,
       h("div", { class: "grid sh-wide sh-gap" }, field("path", text("path")), field("cache_dir", text("cache_dir")), field("port", text("port", "number")), field("extra_args", text("extra_args")))),
     lastPart);
 
@@ -164,6 +170,7 @@ export function mount(el) {
       c.value = value;
     }
     localHint.hidden = local() || !store.get("about");
+    localText.textContent = localHint.hidden ? "" : lockedWhy();
   }
 
   function paint() {
@@ -180,8 +187,9 @@ export function mount(el) {
 
   const note = (ic, key, kind = "") => h("div", { class: `sh-note ${kind}` }, icon(ic, 16), h("span", null, t(key)));
   el.append(h("h1", { class: "vh" }, t("shell.nav.engine")), h("p", { class: "vs" }, t("shell.eng.sub")),
-    h("div", { class: "sh-two" },
-      h("section", { class: "panel" }, h("h2", null, t("shell.eng.state")), h("div", { class: "sh-gap" }, statusBox), h("div", { class: "row sh-gap" }, bFree, bComfy, bRecheck, bStop), whyText),
+    h("div", { class: "sh-two sh-even" },
+      h("section", { class: "panel" }, h("h2", null, t("shell.eng.state")), h("div", { class: "sh-gap" }, statusBox),
+        actions),
       h("section", { class: "panel" }, h("h2", null, t("shell.eng.gpu")), h("div", { class: "sh-gap" }, gpuBox))),
     dlBox,
     h("section", { class: "panel" }, h("h2", null, t("shell.eng.settings")), h("p", { class: "ph" }, t("shell.eng.settingsText")), setBox),

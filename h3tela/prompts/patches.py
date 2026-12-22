@@ -60,9 +60,9 @@ def _single(engine: Any, doc: dict[str, Any]) -> dict[str, Any]:
     patch["stamp"] = stamp.make(marked, skill["profile"], skill["version"], facts.windows, facts.audio, job=doc["id"], skill=skill["id"],
                                 remake=facts.remake)
     if facts.windowed and not form["window"]["on"]:
-        patch["warnings"].append(f"會開啟分窗口：{len(facts.windows)} 個窗口，每個 {facts.window[0]} 幀、重疊 {facts.window[1]} 幀")
+        patch["warnings"].append(f"會開啟「分窗口」（分段計算）：{len(facts.windows)} 段，每段 {facts.window[0]} 幀、重疊 {facts.window[1]} 幀")
     elif not facts.windowed and form["window"]["on"]:
-        patch["warnings"].append("長度不需要分窗口，會關閉分窗口")
+        patch["warnings"].append("長度不需要分段計算，會關閉「分窗口」")
     failed = [u["n"] for u in doc["units"] if u["errors"]]
     if failed:
         patch["warnings"].append("提示詞還有沒通過的檢查，套用後請先修改")
@@ -169,7 +169,7 @@ def plan(engine: Any, kind: str, draft: dict[str, Any]) -> dict[str, Any]:
                            "dropped": [], "tokens": 0, "room": room, "warnings": [], "lora_hint": "",
                            "experience": app.experience.block(draft["ws"])[0] if app.experience is not None else ""}
     if not app.cfg.llm_url:
-        out["warnings"].append("尚未設定語言模型，請在設定填入 LLM 位址")
+        out["warnings"].append("還沒設定 AI（語言模型）。請到「系統設定」填入「AI 位址」")
     if kind != "single":
         profile = registry.profile("film" if kind == "story_film" else "swap.remake" if stamp.is_remake(draft) else "swap.long")
         wanted, lost = registry.select(profile["id"], lean=lean)
@@ -206,5 +206,5 @@ def plan(engine: Any, kind: str, draft: dict[str, Any]) -> dict[str, Any]:
     out["dropped"] = lost
     out["tokens"] = budget.text_tokens(text) + math.ceil(pictures * IMAGE_TOKENS * engine.llm.image_factor)
     if out["tokens"] > room:
-        out["warnings"].append("內容比語言模型的上下文大，撰寫時會縮小圖片或省略部分內容")
+        out["warnings"].append("內容比 AI 可讀長度長，撰寫時會縮小圖片或省略部分內容")
     return out

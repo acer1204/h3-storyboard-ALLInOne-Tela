@@ -47,12 +47,20 @@ def make(draft: dict[str, Any], profile: str, version: str, windows: Any, audio:
     film = draft["ws"] == "md"
     frames = 0 if film or not isinstance(windows, list) or not windows else int(windows[-1]["end"])
     count = len(windows) if isinstance(windows, list) else int(windows or 1)
+    wish = "" if film else str(draft["ai"].get("wish") or "").strip()
     if text is None:
         text = draft["form"]["md"]["text"] if film else draft["form"]["prompt"]
     return {"job": job, "profile": profile, "skill": skill, "version": version, "mode": draft["form"]["mode"],
             "remake": is_remake(draft) if remake is None else remake, "cards": card_marks(draft), "trim": _trim(draft),
             "frames": frames, "windows": 1 if film else max(1, count), "audio": audio, "ratio": draft["form"]["ratio"],
-            "prompt_sha": sha(text)}
+            "prompt_sha": sha(text), "wish_sha": sha(wish) if wish else ""}
+
+
+def wish_changed(draft: dict[str, Any]) -> bool:
+    """The sentence 想拍什麼 is another one than the AI wrote the present, untouched prompt for."""
+    old, wish = draft.get("stamp") or {}, str(draft["ai"].get("wish") or "").strip()
+    return bool(old.get("wish_sha") and wish and draft["ws"] != "md" and old["wish_sha"] != sha(wish)
+                and old.get("prompt_sha") == sha(draft["form"]["prompt"]))
 
 
 def stale(draft: dict[str, Any], check: dict[str, Any]) -> list[str]:
@@ -74,7 +82,7 @@ def stale(draft: dict[str, Any], check: dict[str, Any]) -> list[str]:
         for key in sorted(set(a) | set(b)):
             if a.get(key) != b.get(key):
                 kind, number = key.split(":")
-                label = {"image": "圖卡", "video": "影片卡", "audio": "聲音卡"}[kind] + " " + number
+                label = {"image": "圖片", "video": "影片", "audio": "音訊"}[kind] + " " + number
                 names.append(label + ("（新增）" if key not in a else "（已移除）" if key not in b else "（已更換）"))
         out.append("素材改變：" + "、".join(names))
     if any(abs(x - y) > 0.02 for x, y in zip(old["trim"], _trim(draft))):

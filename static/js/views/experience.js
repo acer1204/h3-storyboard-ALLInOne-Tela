@@ -14,6 +14,7 @@ export function mount(el) {
 
   const root = h('div', { class: 'rc xp' });
   const state = h('div');
+  const unused = h('div', { class: 'rc-note', role: 'status', hidden: true }, t('xp.off'));
   const body = h('div', { hidden: true });
   const toggle = (key, label, hint) => {
     const box = h('input', { type: 'checkbox', onchange: () => send({ [key]: box.checked }).then((ok) => { if (!ok) paint(); }) });
@@ -75,7 +76,7 @@ export function mount(el) {
   const others = h('ul', { class: 'xp-others' });
   const otherBox = h('div', { class: 'panel' }, h('h2', null, t('xp.others')), h('p', { class: 'ph' }, t('xp.others_hint')), others);
 
-  body.append(
+  body.append(unused,
     h('div', { class: 'panel' }, h('div', { class: 'rc-line' }, h('h2', null, t('xp.mine')), h('span', { class: 'rc-gap' }), saved),
       h('p', { class: 'ph' }, t('xp.mine_hint')), mine, count, other),
     h('div', { class: 'panel' }, h('div', { class: 'rc-line' }, h('h2', null, t('xp.rules')), h('span', { class: 'rc-gap' }), now),
@@ -128,13 +129,16 @@ export function mount(el) {
     mine.maxLength = data.limits.manual;
     counted();
     other.hidden = !clash;
+    show(unused, !data.use);
     use.box.checked = data.use;
     auto.box.checked = data.auto;
     const works = data.state !== 'idle';
     now.disabled = works || !data.llm;
+    show(now, data.count > 0 || data.rules.length > 0);
     now.title = data.llm ? '' : t('xp.no_llm');
     txt(line, !data.llm ? t('xp.no_llm') : works ? t(`xp.state.${data.state}`)
       : data.updated ? t('xp.status', { n: data.count, when: when(data.updated) }) : t('xp.never'));
+    show(line, works || !!data.updated || (!data.llm && data.rules.length > 0));
     show(bad, !!data.error && !works);
     txt(bad, data.error);
     clear(rules).append(...data.rules.map((r) => h('li', null,
@@ -144,7 +148,8 @@ export function mount(el) {
         btn(t('shell.delete'), { icon: 'trash', only: true, onclick: () => one(r, 'delete') })))));
     show(rules, data.rules.length > 0);
     clear(none);
-    if (!data.rules.length && !works) none.append(emptyBox('learn', t('xp.empty'), t(data.count ? 'xp.empty_notes' : 'xp.empty_hint'), btn(t('xp.to_history'), { kind: '', onclick: () => openHash('history') })));
+    if (!data.rules.length && !works) none.append(emptyBox('learn', t('xp.empty'), t(!data.llm ? 'xp.no_llm' : data.count ? 'xp.empty_notes' : 'xp.empty_hint'),
+      data.llm ? btn(t('xp.to_history'), { kind: '', onclick: () => openHash('history') }) : btn(t('xp.to_settings'), { kind: '', onclick: () => openHash('settings') })));
     show(otherBox, data.other.length > 0);
     clear(others).append(...data.other.map((x) => h('li', null, s2t(x))));
   }

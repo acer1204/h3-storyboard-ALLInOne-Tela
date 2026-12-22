@@ -120,7 +120,7 @@ def collect(app: Any, draft: dict[str, Any], *, cuts: str = "measure", strict: b
         if form["window"]["on"]:
             window = (form["window"]["frames"], form["window"]["overlap"])
         else:
-            warnings.append(f"長度 {frames / FPS:.1f} 秒超過一次可算的 {int(app.cfg.max_frames) / FPS:.0f} 秒，會開啟分窗口")
+            warnings.append(f"長度 {frames / FPS:.1f} 秒超過一次可算的 {int(app.cfg.max_frames) / FPS:.0f} 秒，會開啟「分窗口」（分段計算）")
         windows = numbers.window_table(frames, *window)
     if len(windows) > 1 and form["cn"]["on"] and not form["window"]["on"]:
         warnings.append("分窗口時不能使用 ControlNet")

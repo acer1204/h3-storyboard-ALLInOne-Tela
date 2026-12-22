@@ -6,6 +6,7 @@ import { toast, ask, sheet, menu, longPress, busy } from "../core/ui.js";
 import * as draft from "../core/draft.js";
 import { icon as ico } from "../core/icons.js";
 import { Binder, number, select } from "./bind.js";
+import { frames } from "./controls.js";
 import { fill, uploadOf, onUpload, dismiss, ACCEPT } from "./uploads.js";
 import {
   LIMIT, cardKind, cardNo, cardLabel, cardTag, clock, clone, ensureCss, errText, filled, fileUrl, freeVideo,
@@ -58,21 +59,42 @@ export function mountCards(el, { ws, kinds = ["image", "video", "audio"], roles 
   const none = h("p", { class: "g-note", hidden: true }, t("gen.cards.none"));
   root.append(input, drop, none);
 
-  for (const kind of kinds) {
-    const list = h("div", { class: `g-kind g-${kind}s` });
+  // 人物替換 needs exactly one clip and one person; everything else stands folded below them
+  const two = ws === "replace";
+  const extra = h("div", { class: "g-cards" });
+  const extraName = h("summary");
+  const fold = h("details", { class: "g-roles" }, extraName, extra);
+  for (const kind of two ? ["video", "image", "audio"].filter((k) => kinds.includes(k)) : kinds) {
+    const must = two && kind !== "audio";
+    const list = h("div", { class: `g-kind g-${kind}s${must ? " g-must" : ""}` });
+    const more = must ? h("div", { class: `g-kind g-${kind}s` }) : list;
     const count = h("span", { class: "g-count" });
     const note = h("p", { class: "g-note", hidden: true });
-    const sec = h("section", { class: "g-sec" }, h("div", { class: "g-sechead" }, h("b", null, t(`gen.cards.${kind}`)), count), list, note);
+    const sec = h("section", { class: "g-sec" }, h("div", { class: "g-sechead" }, h("b", null, t(must ? `gen.cards.must.${kind}` : `gen.cards.${kind}`)), must ? h("span", { class: "badge b-mut" }, t("gen.cards.needed")) : count), list, note);
     for (let n = 1; n <= LIMIT[kind]; n++) {
       const key = `${kind}:${n}`;
       const cell = kind === "image" ? pictureCell(key) : kind === "video" ? videoCell(key) : audioCell(key);
       cells.set(key, cell);
-      list.append(cell.el);
-      if (n > most(kind)) b.add(() => { cell.el.hidden = !b.d.cards[key]; });
+      (n === 1 ? list : more).append(cell.el);
+      // sounds and videos: only the next free place, so the empty ones do not look like something to fill in
+      const used = (k) => !!b.d.cards[k] || !!uploadOf(ws, k);
+      b.add(() => {
+        let last = most(kind);
+        if (kind !== "image") { last = 0; for (let i = 1; i <= most(kind); i++) if (used(`${kind}:${i}`)) last = i; last++; }
+        else if (ws === "fl") {              // one or two pictures are the rule: whole rows, one free place at least
+          last = 0;
+          for (let i = 1; i <= 9; i++) if (used(`image:${i}`)) last = i;
+          last = Math.max(3, Math.ceil((last + 1) / 3) * 3);
+        }
+        cell.el.hidden = n > Math.min(last, most(kind)) && !used(key);
+      });
     }
-    root.append(sec);
+    (two && !must ? extra : root).append(sec);
+    if (must) extra.prepend(h("section", { class: "g-sec" }, h("div", { class: "g-sechead" }, h("b", null, t(`gen.cards.more.${kind}`))), more));
+    if (kind === "image" && ws === "fl") root.append(frames(b));
     b.add(() => {
       sec.hidden = !shown(kind);
+      sec.classList.toggle("half", must || (!two && kind !== "image" && ["video", "audio"].every((k) => kinds.includes(k) && shown(k))));   // side by side
       setText(count, `${filled(b.d, [kind]).length}/${most(kind)}`);
       count.hidden = most(kind) === 1;
       const x = kind === "audio" && b.eff?.remake ? t("gen.cards.remakeAudio") : hintOf(kind);
@@ -80,9 +102,28 @@ export function mountCards(el, { ws, kinds = ["image", "video", "audio"], roles 
       note.hidden = !x;
     });
   }
+  if (two) {
+    root.append(fold);
+    const others = () => filled(b.d, kinds).filter((k) => !["image:1", "video:1"].includes(k)).length;
+    let had = 0;
+    b.add(() => {
+      const n = others();
+      setText(extraName, n ? t("gen.cards.extraN", { n }) : t("gen.cards.extra"));
+      if (n > had) fold.open = true;        // a new card must not vanish in a closed box
+      had = n;
+    });
+    const reveal = (e) => {
+      const hit = e.detail?.ws === ws && [...extra.querySelectorAll("[data-field]")].some((x) => String(e.detail.field || "").startsWith(x.dataset.field));
+      if (hit) fold.open = true;
+    };
+    window.addEventListener("h3:focus", reveal);
+    offs.push(() => window.removeEventListener("h3:focus", reveal));
+  }
   function hintOf(kind) {
-    if (ws === "story") return "";
-    if (kind === "image" && b.mode === "replace") return t("gen.cards.hintReplace");
+    if (["story", "rfilm"].includes(ws)) return "";   // those pages explain their cards themselves
+    if (kind === "image" && b.mode === "fl") return t("gen.cards.hintFrames");
+    if (kind === "image" && b.ref) return t(b.mode === "replace" ? "gen.cards.hintReplace" : "gen.cards.hintImage");
+    if (kind === "audio" && b.ref) return t("gen.cards.hintAudio");
     if (kind === "video" && b.mode === "multi") return t("gen.cards.hintMotion");
     if (kind === "video" && b.mode === "replace") return t("gen.cards.hintSource");
     return "";
@@ -91,6 +132,7 @@ export function mountCards(el, { ws, kinds = ["image", "video", "audio"], roles 
     const any = kinds.some(shown);
     none.hidden = any;
     drop.hidden = !any;
+    if (ws === "t2v") el.hidden = !any && !filled(b.d, kinds).length;   // an empty panel would look like a missing step
   });
   if (roles) root.append(roleList(b, kinds, shown));
   for (const c of cells.values()) b.add(c.sync);
@@ -217,7 +259,9 @@ export function mountCards(el, { ws, kinds = ["image", "video", "audio"], roles 
     const playBtn = h("button", { type: "button", class: "btn ghost mini" }, ico("play", 13), h("span", null, t("gen.playRange")));
     const setBtn = h("button", { type: "button", class: "btn ghost mini" }, ico("sliders", 13), h("span", null, t("gen.opts.title")));
     const trim = trimFields(b, key);
-    const box = h("div", { class: "g-side" }, name, info, trim, h("div", { class: "g-btns" }, playBtn, setBtn));
+    // these two views show the same range in the timeline, once is enough
+    trim.hidden = playBtn.hidden = key === "video:1" && ["multi", "replace"].includes(ws);
+    const box = h("div", { class: "g-side" }, name, info, trim.hidden ? null : trim, h("div", { class: "g-btns" }, playBtn, setBtn));
     const row = h("div", { class: "g-vrow" }, s.slot, box);
     row.dataset.field = `cards.${key}`;
     let once = false;

@@ -106,7 +106,7 @@ class Media:
         elif src == "output":
             root = self.app.cfg.media_root
             if root is None:
-                raise ApiError(404, "file_gone", "找不到 ComfyUI 的 output 資料夾，請在設定填入")
+                raise ApiError(404, "file_gone", "找不到 ComfyUI 的 output 資料夾，請到「系統設定 → 連線與伺服器」填寫")
             path = inside(root, rel)
         else:
             path = inside(self.app.store.root / src, rel)

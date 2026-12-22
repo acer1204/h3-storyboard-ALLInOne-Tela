@@ -147,6 +147,7 @@
 .pr-ai-b{display:flex;flex-direction:column;gap:14px;margin-top:12px}
 .pr-ai-b>div:empty{display:none}
 .pr-ai-b>div>.pr-note:first-child{margin-top:0}
+.pr-what,.pr-ai-b .fld>.hint{margin:0 0 7px}
 .pr-wish{width:100%;min-height:84px;resize:vertical}
 .pr-ai .flabel{display:flex;gap:10px;align-items:baseline}
 .pr-ai .flabel .hint{margin:0 0 0 auto;text-transform:none;letter-spacing:0}
@@ -218,3 +219,6 @@
   .pr-row>.pr-grow{display:none}
 }
 @media (prefers-reduced-motion:reduce){.pr-spin,.pr-run{animation-duration:3s}.pr-tag,.pr-ai-h>svg:last-child{transition:none}}
+.pr-new{margin:12px 0 4px;font-size:13.5px}
+.pr-go .pr-old{color:var(--warn)}
+.pr-heads{margin:0 0 8px}

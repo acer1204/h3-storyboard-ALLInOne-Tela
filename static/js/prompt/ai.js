@@ -5,6 +5,7 @@ import { s2t } from "../core/s2t.js";
 import { post } from "../core/api.js";
 import * as store from "../core/store.js";
 import * as draftOf from "../core/draft.js";
+import * as check from "../core/check.js";
 import { go } from "../core/router.js";
 import { icon } from "../core/icons.js";
 import { LANGS } from "./vocab.js";
@@ -15,6 +16,19 @@ const WISH_MAX = 4000;
 const SEEN = "h3tela.promptSeen";
 const seen = () => { try { return JSON.parse(localStorage.getItem(SEEN)) || []; } catch { return []; } };
 const markSeen = (id) => { try { localStorage.setItem(SEEN, JSON.stringify([...seen().filter((x) => x !== id), id].slice(-60))); } catch { /* full or closed */ } };
+
+/** What the box held when the AI was asked, per job: its text goes in by itself only where nothing of the user is lost. */
+const FILL = "h3tela.promptFill", OURS = "h3tela.promptOurs";
+const read = (key) => { try { return JSON.parse(localStorage.getItem(key)) || {}; } catch { return {}; } };
+const write_ = (key, value) => { try { localStorage.setItem(key, JSON.stringify(Object.fromEntries(Object.entries(value).slice(-20)))); } catch { /* full or closed */ } };
+
+/** Asks the AI for the prompt of a workspace. The text goes into the box by itself when that holds nothing of the user. */
+export async function startWriting(ws) {
+  await draftOf.flush(ws);
+  const now = draftOf.get(ws).form.prompt || "", id = await startPromptJob("single", ws);
+  if (id && (!now.trim() || now === read(OURS)[ws])) write_(FILL, { ...read(FILL), [id]: now });
+  return id;
+}
 
 /** Newest writing job of a workspace that the user has not closed; jobs of 生成清單 cards are shown there. */
 function currentJob(ws) {
@@ -35,9 +49,8 @@ export function mountAI(el, { ws }) {
   // ---- head ----
   const chip = h("span", { class: "badge b-mut" });
   const box = h("details", { class: "panel pr-ai", open: true, "data-field": "ai" },
-    h("summary", { class: "pr-ai-h" }, icon("magic", 17), h("h3", null, t("prompt.ai.title")), h("span", { class: "pr-grow" }), chip, icon("down", 16)));
+    h("summary", { class: "pr-ai-h" }, h("h3", null, t("prompt.ai.title")), h("span", { class: "pr-grow" }), chip, icon("down", 16)));
   el.append(box);
-  const setup = h("div");
 
   // ---- wish ----
   const count = h("span", { class: "hint pr-num" });
@@ -97,6 +110,7 @@ export function mountAI(el, { ws }) {
 
   // ---- plan, start, job ----
   const planNotes = h("div", { "aria-live": "polite" });
+  const setup = h("div"), aside = h("div");
   const go_ = btn(t("prompt.ai.write"), () => write(), { ic: "magic", kind: "primary", mini: false });
   const goWhy = h("span", { class: "hint" });
   const facts = h("div");
@@ -105,21 +119,20 @@ export function mountAI(el, { ws }) {
   const jobHost = h("div");
   const credit = h("p", { class: "hint pr-credit" });
 
-  box.append(h("div", { class: "pr-ai-b" }, setup,
-    h("div", { class: "fld", "data-field": "ai.wish" }, h("span", { class: "flabel" }, t("prompt.ai.wish"), count), wish),
+  const inside = h("div");
+  const opts = h("details", { class: "pr-more" }, h("summary", null, t("prompt.ai.options")), h("div", { class: "pr-ai-b" },
     h("div", { class: "fld", "data-field": "ai.profile" }, h("span", { class: "flabel" }, t("prompt.ai.profile")), profileHost, why),
-    h("div", { class: "row pr-sws" }, dance.el, inText.el),
-    h("div", { class: "pr-opts" }, fSay, fMouth, fLang, fTries), lines, fBack,
-    planNotes, h("div", { class: "row pr-go" }, go_, goWhy), jobHost, see, credit));
+    h("div", { class: "row pr-sws" }, dance.el, inText.el), h("div", { class: "pr-opts" }, fMouth, fLang, fTries), inside, see, credit));
+  box.append(h("div", { class: "pr-ai-b" }, setup,
+    h("div", { class: "fld", "data-field": "ai.wish" }, h("p", { class: "hint" }, t("prompt.ai.how")), wish, count),
+    fSay, lines, aside, planNotes, h("div", { class: "row pr-go" }, go_, goWhy), jobHost, opts));
 
   async function write() {
     if (starting) return;
     starting = true;
     lock(go_, t("prompt.why.wait"));
     try {
-      await draftOf.flush(ws);
-      const id = await startPromptJob("single", ws);
-      if (id) showJob();
+      if (await startWriting(ws)) showJob();
     } finally { starting = false; update(); }
   }
 
@@ -140,7 +153,13 @@ export function mountAI(el, { ws }) {
         if (!j) { markSeen(id); store.set(`prompt.job.${ws}`, ""); showJob(); }
         else if (was !== state) update();
       },
-      onApply: () => update(),
+      auto: () => {
+        const { [id]: was, ...rest } = read(FILL);
+        if (was === undefined) return false;
+        write_(FILL, rest);
+        return (d().form.prompt || "") === was;
+      },
+      onApply: () => { write_(OURS, { ...read(OURS), [ws]: d().form.prompt }); update(); },
       onClose: () => { markSeen(id); store.set(`prompt.job.${ws}`, ""); showJob(); },
     });
     update();
@@ -167,11 +186,11 @@ export function mountAI(el, { ws }) {
     clear(setup);
     clear(credit);
     if (skills?.error) setup.append(note("err", h("span", null, t("prompt.skills.error", { text: skills.error })), btn(t("prompt.retry"), () => load(true), { ic: "refresh" })));
-    else if (skills && !skills.ok) setup.append(note("err", h("span", null, skills.message || t("prompt.skills.missing")), btn(t("prompt.toSettings"), () => go("settings"), { ic: "settings" })));
+    else if (skills && !skills.ok) setup.append(note("err", h("span", null, skills.message || t("prompt.skills.missing")), btn(t("prompt.toSettings"), () => go("settings", { sub: "skills" }), { ic: "settings" })));
     const w = llm ? llmWhy(llm) : "";
     if (llm && w && store.get("online") !== false) {
       setup.append(note(llm.configured === false ? "info" : "err", h("span", null, w),
-        llm.configured === false ? btn(t("prompt.toSettings"), () => go("settings"), { ic: "settings" }) : btn(t("prompt.retry"), () => load(true), { ic: "refresh" })));
+        llm.configured === false ? btn(t("prompt.toSettings"), () => go("settings", { sub: "service" }), { ic: "settings" }) : btn(t("prompt.retry"), () => load(true), { ic: "refresh" })));
     }
     chip.className = `badge ${!llm ? "b-mut" : w ? (llm.configured === false ? "b-mut" : "b-err") : llm.tier === "lean" ? "b-warn" : "b-ok"}`;
     chip.textContent = !llm ? t("prompt.loading") : w ? t(llm.configured === false ? "prompt.llm.unset" : "prompt.llm.off") : t(llm.tier === "lean" ? "prompt.llm.lean" : "prompt.llm.ok");
@@ -183,7 +202,7 @@ export function mountAI(el, { ws }) {
   function drawPlan() {
     clear(planNotes);
     why.textContent = plan && !planErr ? s2t(plan.reason || "") : "";
-    if (planErr) planNotes.append(note(plan === null && planErr === t("prompt.why.noCards") ? "info" : "err", planErr));
+    if (planErr && !llmWhy(llm)) planNotes.append(note(plan === null && planErr === t("prompt.why.noCards") ? "info" : "err", planErr));
     if (!plan) return;
     if (plan.mode_hint) planNotes.append(note("info", h("span", null, plan.mode_hint), d().form.mode === "multi" ? btn(t("prompt.ai.toReplace"), () => go("gen", { mode: "replace" }), { ic: "swap" }) : null));
     if (plan.lora_hint) planNotes.append(note("info", plan.lora_hint));
@@ -196,7 +215,7 @@ export function mountAI(el, { ws }) {
     clear(facts);
     if (!plan) { facts.append(h("p", { class: "hint" }, planErr || t("prompt.loading"))); return; }
     facts.append(h("p", { class: "hint" }, t("prompt.ai.size", { a: plan.tokens, b: plan.room })), h("pre", { class: "pr-pre" }, plan.facts || ""),
-      plan.experience ? h("pre", { class: "pr-pre" }, plan.experience) : null,
+      plan.experience ? h("pre", { class: "pr-pre" }, plan.experience) : "",
       h("ul", { class: "pr-secs" }, (plan.sections || []).map((x) => h("li", null, h("code", null, x.id), " ", x.file, h("span", { class: "hint" }, ` ${t("prompt.ai.tokens", { n: x.tokens })}`)))));
   }
 
@@ -252,6 +271,8 @@ export function mountAI(el, { ws }) {
     tries.value = String(ai.retries);
     const noBg = Object.values(draft.cards).some((c) => c.no_bg);
     fBack.hidden = !(noBg || form.mode === "multi" || ai.background);
+    const at = noBg ? aside : inside;                       // needed as soon as a picture gives no background
+    if (fBack.parentNode !== at) at.append(fBack);
     if (document.activeElement !== back) back.value = ai.background;
 
     const reason = starting ? t("prompt.why.wait")
@@ -259,7 +280,9 @@ export function mountAI(el, { ws }) {
         : llmWhy(llm) || (skills?.error || (skills && !skills.ok) ? t("prompt.why.skills") : "")
           || (!ai.wish.trim() && !form.prompt.trim() && !Object.keys(draft.cards).length ? t("prompt.why.empty") : "") || planErr;
     lock(go_, reason);
-    goWhy.textContent = reason;
+    const old = (check.get(ws)?.issues || []).some((i) => i.code === "wish_changed");
+    goWhy.classList.toggle("pr-old", old && !reason);
+    goWhy.textContent = llmWhy(llm) ? "" : reason || (old ? t("prompt.ai.old") : "") || (!ai.wish.trim() && form.prompt.trim() ? t("prompt.ai.fromBox") : "");
     relabel(go_, t(draft.stamp ? "prompt.ai.again" : "prompt.ai.write"));
   }
 
@@ -268,12 +291,15 @@ export function mountAI(el, { ws }) {
     drawSetup();
     [llm, skills] = await Promise.all([llmStatus(fresh), skillStatus(fresh)]);
     if (dead) return;
+    store.set("llm", llm);
+    if (llm.configured === false && !d().ai.wish) box.open = false;       // nothing to do here without a language model
     drawProfiles();
     drawSetup();
     drawPlan();
     update();
   }
 
+  offs.push(check.on(ws, update));
   offs.push(draftOf.on(ws, () => { update(); drawProfileValue(); ask(); }));
   function drawProfileValue() {
     const s = profileHost.querySelector("select");
@@ -295,6 +321,7 @@ export function mountAI(el, { ws }) {
     open(path) {
       box.open = true;
       const target = box.querySelector(`[data-field="${CSS.escape(path)}"]`) || box;
+      if (opts.contains(target)) opts.open = true;
       (target.querySelector("textarea,input,select,button") || target).focus({ preventScroll: true });
       target.scrollIntoView({ block: "center" });
     },

@@ -426,7 +426,7 @@ class Experience:
             if problem and (len(rows) > 1 or most > SHORT):
                 rows, most = smaller
                 continue
-            raise ApiError(502, "llm_error", "語言模型沒有給出可用的整理結果，請再按一次更新")
+            raise ApiError(502, "llm_error", "AI 沒有給出可用的整理結果，請再按一次更新")
 
     @staticmethod
     def _accept(found: dict[str, Any], rows: list[dict[str, Any]], old: list[dict[str, Any]], banned: list[str],

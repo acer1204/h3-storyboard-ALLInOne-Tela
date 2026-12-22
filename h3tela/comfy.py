@@ -296,7 +296,7 @@ class Comfy:
             raise ApiError(504, "comfy_timeout", "ComfyUI 太久沒有回應") from None
         except (OSError, http.client.HTTPException) as error:
             conn.close()
-            raise ApiError(503, "comfy_offline", "連不上 ComfyUI，請確認它已經啟動",
+            raise ApiError(503, "comfy_offline", "連不上 ComfyUI，請確認它已經打開",
                            {"refused": isinstance(error, ConnectionRefusedError)}) from None
         except BaseException:                       # cancelled in the middle of an upload
             conn.close()
@@ -515,7 +515,7 @@ class Comfy:
                     yield chunk
             yield tail.encode("ascii")
 
-        too_big = ApiError(413, "too_large", "這個檔案超過 ComfyUI 的上傳上限。請在設定填好 input_root（ComfyUI 的 input 資料夾），"
+        too_big = ApiError(413, "too_large", "這個檔案超過 ComfyUI 的上傳上限。請到「系統設定 → 連線與伺服器」填好 ComfyUI input 資料夾，"
                                              "就會直接複製，不受限制", {"size": size})
         try:
             answer = self._ask("POST", "/upload/image", body=chunks(), timeout=600, headers={

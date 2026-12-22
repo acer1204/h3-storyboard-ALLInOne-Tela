@@ -59,7 +59,13 @@ class Browser:
              "--disable-component-update", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", "--remote-debugging-port=0", f"--user-data-dir={self.dir}", "about:blank"],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **NO_WINDOW)
         note = self.dir / "DevToolsActivePort"
-        self.port = int(wait(lambda: note.is_file() and note.read_text().splitlines(), 30, "the browser")[0])
+
+        def lines() -> list[str]:
+            try:
+                return note.read_text().splitlines()
+            except OSError:                              # not there yet, or the browser is still writing it
+                return []
+        self.port = int(wait(lines, 30, "the browser")[0])
         pages = wait(lambda: [p for p in self._json("/json/list") if p["type"] == "page"], 10, "a tab")
         self.ws = Wire(pages[0]["webSocketDebuggerUrl"], 30.0)
         self.inbox, self.count = self.ws.messages(), 0
@@ -215,7 +221,7 @@ class PageTest(SharedCase):
         self.put(self.md_draft(""))
         self.show("md", "document.querySelector('.fm-drop')")
         self.page.run("named('新', document.querySelector('.fm-drop')).click();")
-        self.page.until("return seen('.fm-why').some((e) => e.innerText.includes('還沒有提示詞'));", "the hint")
+        self.page.until("return seen('.fm-why').some((e) => e.innerText.includes('還沒有完整提示詞'));", "the hint")
         self.assertEqual(self.page.run("return seen('.fm-trouble,.fm-findings li').map((e) => e.innerText);"), [])
         self.put(self.md_draft(TWO.replace("00:03.00-00:06.00", "00:06.00-00:05.00")))
         self.show("md", "document.querySelector('.fm-trouble')")                       # a real error still shows
@@ -234,6 +240,7 @@ class PageTest(SharedCase):
     def test_white_model_has_its_settings(self) -> None:
         self.put(self.draft("replace", cards={"image:1": self.picture(), "video:1": self.video()}, form={"face": {"mode": "white"}}))
         self.show("gen/replace", "document.querySelector('[data-field=\"form.face.mode\"]')")
+        self.page.run("window.dispatchEvent(new CustomEvent('h3:focus', { detail: { ws: 'replace', field: 'form.face.region', block: null } }));")
         self.page.until("return field('form.face.region').length && field('form.face.depth').length;", "range and strength")
 
     def test_default_model_appears_when_the_lists_come_late(self) -> None:
@@ -268,6 +275,32 @@ class PageTest(SharedCase):
                 self.page.until("""const bar = seen(".g-bar,.fm-bar")[0]; if (!bar) return true;
                     const a = box(document.getElementById("toasts")), b = box(bar); return a.bottom <= b.top || a.top >= b.bottom;""",
                                 f"the toasts cover the bar: {width} {route}", 2)
+                steady = self.page.run("""const bar = seen(".g-bar,.fm-bar")[0], out = []; if (!bar) return [];
+                    const { toast } = await import("/static/js/core/ui.js"); toast("三");
+                    for (let i = 0; i < 40; i++) { const a = box(document.getElementById("toasts")), b = box(bar); if (a.bottom > b.top && a.top < b.bottom) out.push(i); await new Promise((r) => setTimeout(r, 15)); }
+                    return out;""")
+                self.assertEqual(steady, [], f"the toasts come back over the bar: {width} {route}")
+
+    def test_phone_tab_never_leaves_the_text_behind(self) -> None:
+        tab = "document.querySelector('#phonebar [data-id=gen]').click();"
+        self.show("gen/t2v", "document.querySelector('.g-bar')", 390)
+        self.page.run(tab)
+        self.assertEqual(self.page.run("return location.hash;"), "#/gen/t2v")
+        self.page.run("location.hash = '#/jobs';")
+        self.page.until("return !!document.querySelector('[data-view=jobs]');", "the jobs")
+        self.page.run(tab)
+        self.page.until("return location.hash.startsWith('#/gen') && !!document.querySelector('[data-view=gen] .g-bar');", "the generation page")
+        self.assertEqual(self.page.run("const r = await import('/static/js/core/router.js'); return r.current().sub;"), "t2v")
+
+    def test_without_comfyui_the_way_to_start_it_is_shown(self) -> None:
+        self.show("engine", "seen('.sh-table').length")
+        self.fake.offline()
+        self.page.until("return !!named('怎麼處理');", "the strip", 20)
+        self.assertEqual(self.page.run("return seen('.sh-table').length;"), 0)
+        self.page.run("named('怎麼處理').click();")
+        self.page.until("return seen('ol.sh-credits li').length === 4;", "the steps")
+        self.fake.online()
+        self.page.until("return !seen('ol.sh-credits').length;", "ComfyUI is back", 30)
 
     def test_lora_head_stays_in_its_column(self) -> None:
         self.put(self.t2v(loras=[{"on": True, "lora": name, "strength": 1} for name in self.fake.loras[:2]]))

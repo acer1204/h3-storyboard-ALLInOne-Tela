@@ -1,8 +1,8 @@
-// Side column shared by the film views: mode, cards, model, settings.
+// Parts shared by the film views: mode, cards, model, settings.
 import { t } from "../core/i18n.js";
 import * as draft from "../core/draft.js";
 import { mountCards } from "../gen/cards.js";
-import { mountControls } from "../gen/controls.js";
+import { mountSettings as settings } from "../gen/settings.js";
 import { mountModels, mountLoras } from "../shell/modelbar.js";
 import { E, fld, seg, scope } from "./util.js";
 
@@ -30,18 +30,11 @@ export function panel(title, text, ...kids) {
   return E("section", { class: "panel" }, title ? E("h3", { text: title }) : null, text ? E("p", { class: "ph", text }) : null, kids);
 }
 
-/** Model, LoRA and settings panels for a workspace. */
-export function mountSettings(el, { ws, groups = ["common", "sampling", "output", "advanced", "face"], fold = false }) {
-  const s = scope();
-  const box = () => E("div");
-  const m = box(), l = box(), c = box();
-  if (fold) {
-    el.append(E("details", { class: "panel fm-fold" }, E("summary", { text: t("films.set.models") }), m, l), E("details", { class: "panel fm-fold" }, E("summary", { text: t("films.set.controls") }), c));
-  } else el.append(panel(t("films.set.models"), "", m, l), panel(t("films.set.controls"), "", c));
-  s.add(mountModels(m, { ws }));
-  s.add(mountLoras(l, { ws }));
-  s.add(mountControls(c, { ws, groups }));
-  return { unmount() { s.end(); el.replaceChildren(); } };
+/** Settings, model and LoRA panels for a workspace. fold: all closed, for pages that only prepare a film. */
+export function mountSettings(el, { ws, groups, fold = false }) {
+  if (fold) el.append(E("p", { class: "hint", text: t("films.set.later") }));
+  const part = settings(el, { ws, groups, closed: fold, models: (x) => mountModels(x, { ws }), loras: (x) => mountLoras(x, { ws }) });
+  return { unmount() { part.unmount(); el.replaceChildren(); } };
 }
 
 export function mountMedia(el, opt) { return mountCards(el, opt); }
