@@ -1,0 +1,51 @@
+{
+  "title": "项目标题",
+  "package_mode": "mv",
+  "subtitle": "MUSIC VIDEO PRODUCTION PACKAGE",
+  "page_titles": {
+    "asset": "资产清单与生成提示词",
+    "h3": "MiniMax H3 全片分镜提示词",
+    "list": "分镜列表"
+  },
+  "master_audio": "",
+  "audio_references": [],
+  "master_duration_seconds": 0,
+  "performance_ratio_note": "",
+  "assets": [
+    {
+      "id": "P1",
+      "asset_id": "REF-01",
+      "name": "待生成资产名称",
+      "kind": "generated",
+      "reference_ids": [],
+      "use": "填写它服务的镜头与职责",
+      "prompt_en": "",
+      "prompt_zh": ""
+    }
+  ],
+  "shots": [
+    {
+      "id": "H3-001",
+      "range": "00:00:000–00:06:400",
+      "seconds": 6.4,
+      "section": "前奏",
+      "title": "分镜名称",
+      "mode": "narrative",
+      "performer": "剧情镜头",
+      "audio_slice": "原曲 00:00:000–00:06:400",
+      "lyrics": "本段无歌词",
+      "references": [
+        "P1"
+      ],
+      "video_refs": [],
+      "camera": "填写机位、构图与运镜",
+      "scene": "填写场景与用光",
+      "action": "填写完整动作叙事",
+      "continuity": "填写衔接类型与终帧",
+      "transition": "硬切",
+      "continuation_frames": "22+22",
+      "prompt_en": "subject_definitions:\nsummary:\nretention_analysis:\ndetailed_description:\noverall_soundscape:\nnon_diegetic_music:",
+      "prompt_zh": "subject_definitions:\nsummary:\nretention_analysis:\ndetailed_description:\noverall_soundscape:\nnon_diegetic_music:"
+    }
+  ]
+}
