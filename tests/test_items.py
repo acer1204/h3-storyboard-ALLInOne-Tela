@@ -1,0 +1,153 @@
+"""生成清單 and 一鍵全自動 (8.6)."""
+from __future__ import annotations
+
+from .base import needs_ffmpeg, wait
+from .fake_llm import schema_of
+from .test_prompt import PromptCase
+from .parallel import load_tests
+
+ITEM_KEYS = {"id", "rev", "ws", "title", "created", "draft", "state", "findings", "issues", "prompt_job", "jobs", "auto",
+             "auto_confirm", "error"}
+
+
+class ItemCase(PromptCase):
+    needs = PromptCase.needs + ("items", "jobs", "gate")
+
+    def items(self, ws: str = "t2v") -> dict[str, dict]:
+        return {i["id"]: i for i in self.http.get(f"/api/items?ws={ws}").json["items"]}
+
+    def add(self, *drafts: dict) -> list[str]:
+        reply = self.http.post("/api/items", {"drafts": list(drafts)})
+        self.assertEqual(reply.status, 201, reply)
+        for item in reply.json["items"]:
+            self.assertEqual(set(item), ITEM_KEYS)
+        return [i["id"] for i in reply.json["items"]]
+
+    def state(self, item_id: str) -> str:
+        return self.items()[item_id]["state"]
+
+    def wish(self, n: int, **more) -> dict:
+        return self.t2v("", ai={"wish": f"海邊 {n}"}, seed={"mode": "fixed", "value": n}, **more)
+
+
+@needs_ffmpeg
+class Items(ItemCase):
+    def test_add_edit_delete_export(self) -> None:
+        ids = self.add(self.t2v("eins"), self.t2v("zwei"))
+        self.assertEqual(list(self.items()), ids, "newest last")
+        item = self.items()[ids[0]]
+        self.assertEqual(item["state"], "pending")
+        item["draft"]["form"]["prompt"] = "drei"
+        body = {"base_rev": item["rev"], "draft": item["draft"], "title": "T"}
+        reply = self.http.put(f"/api/items/{ids[0]}", body)
+        self.assertEqual((reply.status, reply.json["title"]), (200, "T"), reply)
+        reply = self.http.put(f"/api/items/{ids[0]}", body)
+        self.assertEqual((reply.status, reply.code), (409, "conflict"))
+        export = self.http.get("/api/items/export?ws=t2v&fmt=json")
+        self.assertIn("attachment", export.headers["content-disposition"])
+        self.assertIn("drei", self.http.get("/api/items/export?ws=t2v&fmt=txt").data.decode())
+        self.assertEqual(self.http.post("/api/items", {"drafts": [self.t2v("x")] * 51}).status, 400)
+        self.assertEqual(self.http.post("/api/items/delete", {"ids": ids[:1]}).json["ids"], ids[:1])
+        self.assertEqual(self.http.post("/api/items/delete", {"ws": "t2v", "states": ["pending"]}).json["ids"], ids[1:])
+        self.assertEqual(self.items(), {})
+
+    def test_send_in_order(self) -> None:
+        ids = self.add(self.t2v("a"), self.t2v(""), self.t2v("c"))
+        reply = self.http.post("/api/items/send", {"ids": ids, "confirm": []})
+        self.assertEqual([s["item"] for s in reply.json["sent"]], [ids[0], ids[2]], reply)
+        failed = reply.json["failed"][0]
+        self.assertEqual(failed["item"], ids[1])
+        self.assertIn("prompt_empty", [i["code"] for i in failed["issues"]])
+        for sent in reply.json["sent"]:
+            self.wait_job(sent["job"], "done")
+            self.assertEqual(self.job(sent["job"])["item"], sent["item"])
+        self.assertEqual([self.fake.form(n)["prompt"] for n in range(2)], ["a", "c"])
+        items = self.items()
+        self.assertEqual((items[ids[0]]["state"], items[ids[0]]["jobs"]), ("sent", [reply.json["sent"][0]["job"]]))
+        self.assertTrue(items[ids[1]]["issues"])
+
+    def test_automatic_batch(self) -> None:
+        long = self.wish(9, form={"seconds": 12})
+        ids = self.add(self.wish(1), self.wish(2), long)
+        reply = self.http.post("/api/items/write", {"ids": ids, "auto": True, "confirm": []})
+        self.assertEqual([f["item"] for f in reply.json["failed"]], [ids[2]], reply)
+        self.assertEqual(len(reply.json["jobs"]), 2)
+        for item_id in ids[:2]:
+            wait(lambda: self.state(item_id) == "sent", 20, f"{self.items()[item_id]['state']} -> sent")
+        for item_id in ids[:2]:
+            job = self.wait_job(self.items()[item_id]["jobs"][0], "done")
+            self.assertTrue(job["prompt"]["job"])
+        self.assertEqual(len(self.fake.graphs), 2)
+        self.assertNotEqual(self.state(ids[2]), "sent")
+
+    def test_a_failed_prompt_is_not_sent(self) -> None:
+        self.llm.answers = lambda body: None if schema_of(body) else ("schlecht" if "海边 1" in str(body) or "海邊 1" in str(body)
+                                                                      else None)
+        ids = self.add(self.wish(1), self.wish(2))
+        self.http.post("/api/items/write", {"ids": ids, "auto": True, "confirm": []})
+        wait(lambda: self.state(ids[1]) == "sent", 20, "second sent")
+        item = self.items()[ids[0]]
+        self.assertEqual(item["state"], "fail")
+        self.assertTrue(item["findings"])
+
+    def test_stop(self) -> None:
+        self.llm.gate.clear()
+        ids = self.add(self.wish(1), self.wish(2))
+        self.http.post("/api/items/write", {"ids": ids, "auto": True, "confirm": []})
+        wait(lambda: self.llm.active, what="writing")
+        reply = self.http.post("/api/items/delete", {"ids": ids})
+        self.assertTrue(reply.status == 409 or reply.json["ids"] == [], "not while writing")
+        self.assertEqual(len(self.items()), 2)
+        self.assertEqual(self.http.post("/api/items/stop", {"ws": "t2v"}).status, 200)
+        wait(lambda: all(self.state(i) != "writing" for i in ids), what="stopped")
+        self.llm.gate.set()
+        self.assertEqual(self.fake.graphs, [])
+        self.assertFalse([i for i in ids if self.state(i) == "sent"])
+
+    def test_crash_while_writing(self) -> None:
+        self.llm.gate.clear()
+        ids = self.add(self.wish(1), self.wish(2))
+        self.http.post("/api/items/write", {"ids": ids, "auto": True, "confirm": []})
+        wait(lambda: self.llm.active, what="writing")
+        self.crash()
+        self.llm.gate.set()
+        self.open()
+        for item_id in ids:
+            wait(lambda: self.state(item_id) == "sent", 20, "sent after the restart")
+        for item_id in ids:
+            self.wait_job(self.items()[item_id]["jobs"][0], "done")
+        self.assertEqual(len(self.fake.graphs), 2)
+
+    def test_crash_between_submit_and_save(self) -> None:
+        """The job exists, the item does not know it: sending again must find the same job."""
+        ids = self.add(self.t2v("a"))
+        real = self.app.jobs.submit
+
+        def dies(*args, **kw):
+            real(*args, **kw)
+            raise RuntimeError("killed here")
+
+        self.app.jobs.submit = dies
+        self.http.post("/api/items/send", {"ids": ids, "confirm": []})
+        self.crash()
+        self.open()
+        if self.state(ids[0]) != "sent":
+            reply = self.http.post("/api/items/send", {"ids": ids, "confirm": ["same_graph"]})
+            self.assertEqual([s["item"] for s in reply.json["sent"]], ids, reply)
+        wait(lambda: self.items()[ids[0]]["jobs"], what="the item knows its job")
+        self.wait_job(self.items()[ids[0]]["jobs"][0], "done")
+        self.assertEqual(len(self.http.get("/api/history").json["rows"]), 1)
+        self.assertEqual(len(self.fake.graphs), 1)
+
+    def test_batch_waits_while_comfyui_is_offline(self) -> None:
+        self.llm.gate.clear()
+        ids = self.add(self.wish(1))
+        self.http.post("/api/items/write", {"ids": ids, "auto": True, "confirm": []})
+        wait(lambda: self.llm.active, what="writing")
+        self.fake.offline()
+        wait(lambda: not self.app.comfy.online, what="offline")
+        self.llm.gate.set()
+        wait(lambda: self.state(ids[0]) in ("ok", "warn"), 20, "written")
+        self.assertEqual(self.items()[ids[0]]["error"], "", "waiting is no error")
+        self.fake.online()
+        wait(lambda: self.state(ids[0]) == "sent", 20, "sent")
