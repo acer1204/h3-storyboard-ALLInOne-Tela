@@ -75,8 +75,10 @@ export async function writeLooks(ws) {
     buttons: [{ id: "ok", label: t("prompt.looks.write"), kind: "primary" }, { id: "no", label: t("prompt.cancel"), kind: "ghost" }],
   });
   if (got?.id !== "ok") return false;
-  draftOf.patch(ws, "form.prompt", next, "looks");
-  toast(t("prompt.looks.written"), { kind: "ok", action: { label: t("prompt.undo"), run: () => draftOf.patch(ws, "form.prompt", old, "undo") } });
+  const was = draftOf.get(ws).stamp;
+  const put = (text, stamp, origin) => draftOf.edit(ws, (set) => { set("form.prompt", text); set("stamp", stamp); }, origin);
+  put(next, was?.ask_sha ? { ...was, ask_sha: was.ask_sha.slice(0, 32) } : was, "looks");       // the prompt says it now
+  toast(t("prompt.looks.written"), { kind: "ok", action: { label: t("prompt.undo"), run: () => put(old, was, "undo") } });
   return true;
 }
 

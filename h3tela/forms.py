@@ -132,7 +132,7 @@ _AI: dict[str, Any] = {
 }
 _STAMP: dict[str, Any] = {
     "job": "", "profile": "", "skill": "", "version": "", "mode": "", "remake": False, "cards": [], "trim": [0, 0],
-    "frames": 0, "windows": 1, "audio": "", "ratio": "", "prompt_sha": "", "wish_sha": "",
+    "frames": 0, "windows": 1, "audio": "", "ratio": "", "prompt_sha": "", "wish_sha": "", "ask_sha": "",
 }
 _INFO: dict[str, Any] = {"kind": "", "ext": "", "size": 0, "w": 0, "h": 0, "duration": 0, "fps": 0, "frames": 0,
                          "has_audio": False, "ratio": ""}
@@ -577,7 +577,7 @@ def _stamp(given: Any) -> dict[str, Any] | None:
         return None
     given = _dict(given, "stamp")
     out = copy.deepcopy(_STAMP)
-    for key in ("job", "profile", "skill", "version", "mode", "audio", "ratio", "prompt_sha", "wish_sha"):
+    for key in ("job", "profile", "skill", "version", "mode", "audio", "ratio", "prompt_sha", "wish_sha", "ask_sha"):
         out[key] = _text(given.get(key), "stamp", "", 200)
     out["remake"] = _bool(given.get("remake"), False, "stamp")
     marks = [_text(x, "stamp", "", 200) for x in _list(given.get("cards"), "stamp")[:50]]

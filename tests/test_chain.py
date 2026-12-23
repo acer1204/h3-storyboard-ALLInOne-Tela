@@ -438,3 +438,25 @@ class Packs(FilmCase):
         self.http.patch("/api/config", {"set": {"pack_roots": [str(folder.parent)]}})
         reply = self.http.post("/api/packs/folder", {"path": str(folder)})
         self.assertEqual((reply.status, len(reply.json["shots"])), (201, 2), reply)
+
+    def test_a_folder_changed_on_disk_is_not_rendered_unseen(self) -> None:
+        def page(rows: list[dict]) -> None:
+            media.write(folder / "shotlist.html", zipfile.ZipFile(io.BytesIO(pack_zip(rows))).read("shotlist.html"))
+
+        folder = self.tmp / "packs" / "changed"
+        page(shots(2))
+        media.write(folder / "img" / "hero.png", media.png())
+        self.http.patch("/api/config", {"set": {"pack_roots": [str(folder.parent)]}})
+        pack = self.http.post("/api/packs/folder", {"path": str(folder)}).json
+        self.fake.script({"do": "error", "block": 2})
+        old = self.submit(self.pack(pack))["id"]
+        self.wait_job(old, "error")
+        ran = len(self.fake.runs)
+        page([{**shots(1)[0], "id": "S0"}, *shots(2)])
+        job = self.wait_job(self.submit(self.pack(pack, film={"picks": [2]}))["id"], "error")
+        self.assertIn("網頁改過了", job["error"]["title"], job["error"])
+        self.assertEqual(len(self.http.get(f"/api/packs/{pack['id']}").json["shots"]), 3, "the page shows the new shots")
+        self.resume(old)                                    # read again meanwhile, but its numbers mean the old shots
+        self.assertIn("網頁改過了", self.wait_job(old, "error")["error"]["title"])
+        self.assertEqual(len(self.fake.runs), ran)
+        self.wait_job(self.submit(self.pack(pack, film={"picks": [2]}))["id"], "done")

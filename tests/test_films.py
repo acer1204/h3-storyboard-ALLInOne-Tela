@@ -107,7 +107,9 @@ class StoryFilm(PromptCase):
 
     def test_from_text_to_film(self) -> None:
         self.llm.answers = story_answers
-        job_id = self.create(self.story(), "story_film")["id"]
+        draft = self.story()
+        draft["form"]["ref_size"], draft["seed"] = "max", {"mode": "fixed", "value": 12345}
+        job_id = self.create(draft, "story_film")["id"]
         job = self.wait_prompt(job_id, "needs_input", "error")
         self.assertEqual((job["state"], (job["ask"] or {}).get("step")), ("needs_input", "script"), job["error"])
         self.answer(job, {"script": {"scenes": "x"}, "cards": None}, 400)
@@ -133,7 +135,16 @@ class StoryFilm(PromptCase):
         self.assertEqual((patch["ws"], patch["cards_replace"], patch["form"]["md"]["render"]), ("md", True, "blocks"))
         self.assertTrue({"mode", "preset", "ratio", "side", "audio", "output"} <= set(patch["form"]))
         rev = self.http.get("/api/drafts").json["drafts"]["md"]["rev"]
+        old = self.md_draft(md_text("0-5", "5-10"), film={"picks": [2], "join": "none", "sound": "keep"}, form={
+            "refmods": [{"file": "refmods/hero.safetensors", "strength": 1, "copies": 1}], "cn": {"on": True}, "release_vram": True,
+            "dials": [{"file": "dials/h3_aura.safetensors", "strength": 1, "hold": True}], "inpaint": {"on": True, "mask": "image:1"}})
+        rev = self.http.put("/api/drafts/md", {"base_rev": rev, "draft": old, "client": ""}).json["rev"]
         md = self.http.post("/api/drafts/md/apply", {"base_rev": rev, "prompt_job": job_id}).json["draft"]
+        form = md["form"]
+        self.assertEqual((md["film"]["picks"], md["film"]["join"], md["film"]["sound"]), (None, "auto", "auto"))
+        self.assertEqual((form["refmods"], form["dials"], form["cn"]["on"], form["inpaint"]["on"], form["release_vram"]),
+                         ([], [], False, False, False), "nothing of the film before")
+        self.assertEqual((form["ref_size"], md["seed"]), ("max", {"mode": "fixed", "value": 12345}))
         self.assertEqual([i for i in self.app_check(md)["issues"] if i["level"] != "warn"], [])
         render = self.wait_job(self.submit(md)["id"], "done")
         self.assertEqual([r["block"] for r in render["results"]], [1, 2])

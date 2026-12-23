@@ -769,8 +769,12 @@ class Runner:
         settings = job["draft"]["pack"]
         words = job["sent"]["triggers"] if job["sent"]["prompt"] else str(check.get("triggers") or "")
         cut = [next_block(job)] if self.jobs.pack_touched(job["id"]) else []
+        before = self.app.packs.get(settings["id"])["shots"]
         pack = self.app.packs.prepare(settings["id"], settings.get("lang") or "zh", settings.get("transitions") or {},
                                       words=words, picks=list(job["plan"]["picks"]), cut=[n for n in cut if n])
+        # the page may also have been read again before this run: then the numbers in the plan mean other shots
+        if pack["shots"] != before or [s["id"] for s in pack["shots"]] != [b["id"] for b in job["plan"]["blocks"]]:
+            raise ApiError(422, "pack_invalid", "製作包的網頁改過了，請看過新的分鏡再生成")
         made = pack.get("prepared") or {}
         if not made.get("package_id"):
             raise ApiError(422, "pack_invalid", "製作包準備失敗，請重新匯入")

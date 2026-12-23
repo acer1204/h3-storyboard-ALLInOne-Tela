@@ -783,7 +783,7 @@ class Engine:
             if stored is None:
                 raise ApiError(409, "wrong_state", "這一條還沒有寫，先等它完成再修改")
             spec = Spec(**copy.deepcopy(stored["out"]))
-        found = check_text(prompt, spec)
+        found = check_text(prompt, spec, by_hand=True)
         # a changed line is the user's own decision
         errors = [e for e in found["errors"] if e["code"] != "S11"]
         warnings = found["warnings"] + [e for e in found["errors"] if e["code"] == "S11"]

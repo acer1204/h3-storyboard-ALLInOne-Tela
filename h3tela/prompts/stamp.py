@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from typing import Any
+
+from .validate import any_field
 
 MODE_NAMES = {"multi": "多圖參考", "replace": "人物替換", "fl": "首尾幀", "t2v": "文生影片"}
 AUDIO_NAMES = {"forced": "使用原聲", "generate": "生成聲音", "none": "無聲"}
@@ -53,20 +56,81 @@ def make(draft: dict[str, Any], profile: str, version: str, windows: Any, audio:
     return {"job": job, "profile": profile, "skill": skill, "version": version, "mode": draft["form"]["mode"],
             "remake": is_remake(draft) if remake is None else remake, "cards": card_marks(draft), "trim": _trim(draft),
             "frames": frames, "windows": 1 if film else max(1, count), "audio": audio, "ratio": draft["form"]["ratio"],
-            "prompt_sha": sha(text), "wish_sha": sha(wish) if wish else ""}
+            "prompt_sha": sha(text), "wish_sha": "" if film else sha(wish), "ask_sha": "" if film else ask_sha(draft)}
+
+
+def ask_sha(draft: dict[str, Any]) -> str:
+    """Of the options in the AI panel that decide what the prompt says: 32 digits, and 32 more of the look cards."""
+    ai = draft["ai"]
+    lines = [[x["speaker"], x["text"], x["lang"]] for x in ai["lines"]] if ai["dialogue"] == "locked" else []
+    looks = draft["form"]["looks"] if ai["looks_in_text"] else {}
+    both = ([ai["dialogue"], lines, ai["mouth"], ai["background"].strip(), ai["dance"], ai["looks_in_text"]], looks)
+    return "".join(sha(json.dumps(x, ensure_ascii=False, sort_keys=True))[:32] for x in both)
+
+
+def written(draft: dict[str, Any]) -> bool:
+    """The text is still the one of the stamp, also when it was changed by hand; False when the user typed another one."""
+    old = draft.get("stamp")
+    if not old:
+        return False
+    if draft["ws"] == "md":
+        return bool(draft["form"]["md"]["text"].strip())
+    text = draft["form"]["prompt"]
+    return bool(text.strip()) and (any_field(text) or old.get("prompt_sha") in (sha(text), sha(text.strip())))
 
 
 def wish_changed(draft: dict[str, Any]) -> bool:
-    """The sentence 想拍什麼 is another one than the AI wrote the present, untouched prompt for."""
+    """The sentence 想拍什麼 is another one than the AI wrote the present prompt for, also when that was changed by hand."""
     old, wish = draft.get("stamp") or {}, str(draft["ai"].get("wish") or "").strip()
-    return bool(old.get("wish_sha") and wish and draft["ws"] != "md" and old["wish_sha"] != sha(wish)
-                and old.get("prompt_sha") == sha(draft["form"]["prompt"]))
+    return bool(old.get("wish_sha") and wish and draft["ws"] != "md" and old["wish_sha"] != sha(wish) and written(draft))
+
+
+def options_changed(draft: dict[str, Any]) -> bool:
+    old = (draft.get("stamp") or {}).get("ask_sha")
+    if not old or draft["ws"] == "md" or not written(draft):
+        return False
+    now = ask_sha(draft)
+    # the page empties the second half when it has written the look cards into the prompt
+    return old[:32] != now[:32] or (len(old) == 64 and old[32:] != now[32:])
+
+
+def swapped(draft: dict[str, Any]) -> list[str]:
+    """Cards with another file than the one the present prompt was written for, also when the text was changed by hand."""
+    old, form = draft.get("stamp") or {}, draft["form"]
+    if not written(draft):
+        return []
+
+    def files(marks: list[str]) -> list[tuple[str, str]]:
+        return [(x.rsplit(":", 2)[0], x.rsplit(":", 2)[1]) for x in marks]
+
+    before, now = files(old.get("cards") or []), files(card_marks(draft))
+    if form["mode"] == "fl" and old.get("mode") == "fl":            # the place counts here, not the number of the card
+        return [] if [x for _, x in before] == [x for _, x in now] else [key for key, _ in now]
+    was = dict(before)
+    return [key for key, ident in now if was.get(key, ident) != ident]
+
+
+def moved(draft: dict[str, Any]) -> bool:
+    """Video 1 begins at another moment than the prompt was written for."""
+    old, trim = draft.get("stamp") or {}, _trim(draft)
+    return written(draft) and "video:1" in {x.rsplit(":", 2)[0] for x in old.get("cards") or []} and "video:1" in draft["cards"] \
+        and abs((old.get("trim") or trim)[0] - trim[0]) > 0.5
+
+
+def renew(draft: dict[str, Any], check: dict[str, Any]) -> dict[str, Any] | None:
+    """The stamp when the user keeps the text for the present settings: a later change is noticed again."""
+    old, effective, numbers = draft.get("stamp"), check.get("effective") or {}, check.get("numbers") or {}
+    if not old:
+        return None
+    new = make(draft, old["profile"], old["version"], len(numbers.get("windows") or [1]), effective.get("audio") or old["audio"],
+               job=old["job"], skill=old["skill"], remake=bool(effective.get("remake", is_remake(draft))))
+    return {**new, "prompt_sha": old["prompt_sha"], "frames": 0 if draft["ws"] == "md" else int(numbers.get("frames") or 0) or old["frames"]}
 
 
 def stale(draft: dict[str, Any], check: dict[str, Any]) -> list[str]:
     """Texts for everything that changed since the prompt was written; [] without a stamp."""
     old = draft.get("stamp")
-    if not old:
+    if not written(draft):
         return []
     out: list[str] = []
     form, effective, numbers = draft["form"], check.get("effective") or {}, check.get("numbers") or {}
@@ -84,7 +148,7 @@ def stale(draft: dict[str, Any], check: dict[str, Any]) -> list[str]:
                 kind, number = key.split(":")
                 label = {"image": "圖片", "video": "影片", "audio": "音訊"}[kind] + " " + number
                 names.append(label + ("（新增）" if key not in a else "（已移除）" if key not in b else "（已更換）"))
-        out.append("素材改變：" + "、".join(names))
+        out.append("素材改變：" + "、".join(names) if names else "首幀和尾幀互換")
     if any(abs(x - y) > 0.02 for x, y in zip(old["trim"], _trim(draft))):
         out.append("影片 1 的截取範圍改變")
     if draft["ws"] != "md":

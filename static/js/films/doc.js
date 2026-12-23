@@ -118,6 +118,24 @@ export function renumber(blocks, edits, picks) {
   return { blocks: list, edits: outEdits, picks: chosen };
 }
 
+/**
+ * The md with the changed prompts in it; every other line stays as it is, wrong ones too. A prompt is the last lines of its block.
+ * Returns {text, line(n)}; line gives the new number of a line outside the prompts.
+ */
+export function withPrompts(text, blocks, edits) {
+  const lines = text.split(/\r\n|\r|\n/), moved = [];
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    const b = blocks[i], own = String(edits[String(b.n)] || "").trim();
+    if (!own) continue;
+    let end = blocks[i + 1] ? blocks[i + 1].line - 1 : lines.length;
+    while (end > b.line && !lines[end - 1].trim()) end--;
+    const old = b.prompt ? b.prompt.split("\n").length : 0, now = own.split(/\r\n|\r|\n/);
+    lines.splice(end - old, old, ...now);
+    moved.push([end, now.length - old]);
+  }
+  return { text: lines.join("\n"), line: (n) => moved.reduce((a, [end, by]) => (n > end ? a + by : a), n) };
+}
+
 /** [2,4,5,6] to "2, 4-6". */
 export function ranges(list) {
   const out = [];

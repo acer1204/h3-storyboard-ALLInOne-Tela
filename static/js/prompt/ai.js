@@ -10,6 +10,7 @@ import { go } from "../core/router.js";
 import { icon } from "../core/icons.js";
 import { LANGS } from "./vocab.js";
 import { btn, lock, relabel, sw, seg, field, select, note, isFrame, llmStatus, skillStatus, llmWhy, errText } from "./bits.js";
+import { hasSections } from "./syntax.js";
 import { startPromptJob, mountPromptJob, isActive } from "./job.js";
 
 const WISH_MAX = 4000;
@@ -19,14 +20,19 @@ const markSeen = (id) => { try { localStorage.setItem(SEEN, JSON.stringify([...s
 
 /** What the box held when the AI was asked, per job: its text goes in by itself only where nothing of the user is lost. */
 const FILL = "h3tela.promptFill", OURS = "h3tela.promptOurs";
+/** Per job: the text it replaced, and whether the user has decided about it. */
+const BEFORE = "h3tela.promptBefore", DECIDED = "h3tela.promptDecided";
 const read = (key) => { try { return JSON.parse(localStorage.getItem(key)) || {}; } catch { return {}; } };
 const write_ = (key, value) => { try { localStorage.setItem(key, JSON.stringify(Object.fromEntries(Object.entries(value).slice(-20)))); } catch { /* full or closed */ } };
 
-/** Asks the AI for the prompt of a workspace. The text goes into the box by itself when that holds nothing of the user. */
+/**
+ * Asks the AI for the prompt of a workspace. The text goes into the box by itself when that is empty or holds a text of the AI,
+ * also one changed by hand: writing it again is what the button says, and the old text can be put back.
+ */
 export async function startWriting(ws) {
   await draftOf.flush(ws);
-  const now = draftOf.get(ws).form.prompt || "", id = await startPromptJob("single", ws);
-  if (id && (!now.trim() || now === read(OURS)[ws])) write_(FILL, { ...read(FILL), [id]: now });
+  const { form, stamp } = draftOf.get(ws), now = form.prompt || "", id = await startPromptJob("single", ws);
+  if (id && (!now.trim() || (stamp?.job && hasSections(now)) || now === read(OURS)[ws])) write_(FILL, { ...read(FILL), [id]: now });
   return id;
 }
 
@@ -34,16 +40,73 @@ export async function startWriting(ws) {
 function currentJob(ws) {
   const hidden = seen(), own = store.get(`prompt.job.${ws}`);
   if (own && !hidden.includes(own)) return own;
-  const rows = [...(store.get("promptJobs")?.values() || [])]
-    .filter((r) => r.ws === ws && r.kind === "single" && !r.item && !hidden.includes(r.id) && (!r.ended || Date.now() - r.ended < 12 * 3600e3))
+  const jobs = store.get("promptJobs"), used = jobs?.get(draftOf.get(ws).stamp?.job);        // nothing older than the text in the box
+  const rows = [...(jobs?.values() || [])]
+    .filter((r) => r.ws === ws && (!used || r.created >= used.created) && r.kind === "single" && !r.item && !hidden.includes(r.id) && (!r.ended || Date.now() - r.ended < 12 * 3600e3))
     .sort((a, b) => b.created - a.created);
   return rows[0]?.id || "";
+}
+
+const without = (key, id) => { const { [id]: _, ...rest } = read(key); write_(key, rest); };
+/** The user chose what to do with the text of a job: it is neither filled in nor asked about again. */
+export const decide = (id) => { write_(DECIDED, { ...read(DECIDED), [id]: 1 }); without(FILL, id); };
+/** A job whose text is in the box writes it again: the new text goes in like the first one. */
+function redo(ws, id) {
+  without(DECIDED, id);                                                   // a new text is asked about again
+  if (draftOf.get(ws).stamp?.job !== id) return;
+  write_(FILL, { ...read(FILL), [id]: draftOf.get(ws).form.prompt || "" });
+}
+const SETTINGS = ["auto_fill", "window", "face", "ratio"];                 // what a text of the AI may change with it
+
+/** Puts the text of a finished job into the box and remembers what it replaced. */
+export async function useWritten(ws, id) {
+  await draftOf.flush(ws);
+  const { form, stamp } = draftOf.get(ws), old = { prompt: form.prompt || "", stamp: stamp || null };
+  old.form = JSON.parse(JSON.stringify(Object.fromEntries(SETTINGS.map((k) => [k, form[k]]))));
+  await draftOf.apply(ws, { prompt_job: id });
+  if (old.prompt.trim() && old.prompt !== draftOf.get(ws).form.prompt) write_(BEFORE, { ...read(BEFORE), [id]: old });
+  write_(OURS, { ...read(OURS), [ws]: draftOf.get(ws).form.prompt });
+  decide(id);
+}
+
+function putBack(ws, id) {
+  const old = read(BEFORE)[id];
+  if (old) draftOf.edit(ws, (set) => {
+    for (const [k, v] of Object.entries(old.form || {})) set(`form.${k}`, v);
+    set("stamp", old.stamp);
+    set("form.prompt", old.prompt);
+  }, "apply");
+}
+
+const shown = new Map();                                                  // state of the job on the page; the list of all jobs comes a little later
+
+/** A question before sending: the AI wrote, or is writing, a text that the box does not hold. null = nothing to ask. */
+export function unusedText(ws) {
+  const id = currentJob(ws), state = id && (shown.get(id) || store.get("promptJobs")?.get(id)?.state), now = draftOf.get(ws);
+  if (!state || !(now.form.prompt || "").trim()) return null;
+  const old = { id: "old_text", label: t("prompt.unused.old") }, details = { job: id, was: now.form.prompt };
+  const who = state === "needs_input";
+  if (who && read(DECIDED)[id]) return null;
+  if (who || isActive(state)) return { code: "text_coming", level: "ask", text: t(who ? "prompt.unused.who" : "prompt.unused.coming"), actions: [old], details };
+  if (read(DECIDED)[id] || (now.stamp?.job === id && read(FILL)[id] === undefined)) return null;
+  if (state !== "done") return null;
+  return { code: "text_unused", level: "ask", text: t("prompt.unused.done"), actions: [{ id: "new_text", label: t("prompt.unused.new") }, old], details };
+}
+/** The answers; true = the sending goes on. */
+export async function newText(ws, issue) { await useWritten(ws, issue.details.job); return true; }
+export function oldText(ws, issue, action, ctx) {
+  const { job, was } = issue.details;
+  if (draftOf.get(ws).form.prompt !== was) putBack(ws, job);                // it was finished and filled in while the question was open
+  if (issue.code === "text_unused") decide(job);
+  else if (shown.get(job) === "needs_input") write_(DECIDED, { ...read(DECIDED), [job]: 1 });      // until that question is answered
+  ["cards_changed", "wish_changed"].forEach((c) => ctx?.confirm.add(c));    // the same question once more
+  return true;
 }
 
 export function mountAI(el, { ws }) {
   const d = () => draftOf.get(ws);
   const set = (key, value) => draftOf.patch(ws, `ai.${key}`, value, "ai");
-  const offs = [];
+  const offs = [store.on("g.sending", () => job?.refresh())];
   let llm = null, skills = null, plan = null, planErr = "", planSig = "", jobId = "", job = null, state = "", dead = false, starting = false;
 
   // ---- head ----
@@ -140,6 +203,7 @@ export function mountAI(el, { ws }) {
     const id = currentJob(ws);
     if (id === jobId) return;
     job?.unmount();
+    shown.delete(jobId);
     job = null;
     jobId = id;
     state = "";
@@ -150,16 +214,22 @@ export function mountAI(el, { ws }) {
       onState: (j) => {
         const was = state;
         state = j?.state || "";
+        if (state) shown.set(id, state); else shown.delete(id);
         if (!j) { markSeen(id); store.set(`prompt.job.${ws}`, ""); showJob(); }
         else if (was !== state) update();
       },
       auto: () => {
-        const { [id]: was, ...rest } = read(FILL);
-        if (was === undefined) return false;
-        write_(FILL, rest);
-        return (d().form.prompt || "") === was;
+        if (store.get("g.sending")?.includes(ws)) return false;           // what is being sent stays as it is
+        const was = read(FILL)[id];
+        return was !== undefined && (d().form.prompt || "") === was;
       },
-      onApply: () => { write_(OURS, { ...read(OURS), [ws]: d().form.prompt }); update(); },
+      onRedo: () => redo(ws, id),
+      onAnswer: () => without(DECIDED, id),
+      onSame: () => { if (read(FILL)[id] !== undefined) decide(id); },
+      fillIn: () => useWritten(ws, id),
+      before: () => read(BEFORE)[id]?.prompt || "",
+      putBack: () => putBack(ws, id),
+      onApply: () => update(),
       onClose: () => { markSeen(id); store.set(`prompt.job.${ws}`, ""); showJob(); },
     });
     update();
@@ -326,6 +396,6 @@ export function mountAI(el, { ws }) {
       target.scrollIntoView({ block: "center" });
     },
     write,
-    unmount() { dead = true; ask.cancel(); offs.forEach((x) => x && x()); job?.unmount(); box.remove(); },
+    unmount() { dead = true; ask.cancel(); offs.forEach((x) => x && x()); job?.unmount(); shown.delete(jobId); box.remove(); },
   };
 }

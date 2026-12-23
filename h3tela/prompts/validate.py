@@ -139,6 +139,9 @@ _SPOKEN = re.compile(r"<d>(.*?)</d>", re.S | re.I)
 _CJK = re.compile(r"[\u3400-\u9fff]")
 _GATE = re.compile(r"绝不允许|必须落在|一律为[男女]声|不出现[男女]声|无[男女]声|禁止出现[男女]声|不占说话人编号|must never be rendered|"
                    r"no (?:male|female) voice|male-sounding|female-sounding|androgynous", re.I)
+# what a model writes after the last field when its rules speak of other outputs: "facts：" alone on a line, "Human:";
+# only names that no description of music uses, because a part of the music may have a heading too
+_AFTER = re.compile(r"\n[ \t]*\n[ \t]*(?:(?:facts?|happening|wish|rules?|output|analysis|(?:已知)?事实|剧情[^\n:：]{0,12}|分支[^\n:：]{0,12}|用户要求|自检|检查结果)[ \t]*[:：][ \t]*(?=\n|$)|(?:Human|User|Assistant|System)[ \t]*[:：])", re.I)
 _KEY = "\x01%d\x01"                 # stands for a <d> block while the rest is checked
 
 
@@ -148,6 +151,11 @@ def _heads(names: tuple[str, ...]) -> re.Pattern[str]:
 
 
 _HEADS = {SIX: _heads(SIX), THREE: _heads(THREE)}
+
+
+def any_field(text: str) -> bool:
+    """True when at least one field name of the two formats stands in the text."""
+    return any(head.search(text) for head in _HEADS.values())
 
 
 def has_fields(text: str) -> bool:
@@ -284,6 +292,12 @@ class _Run:
         found = split_fields(self.raw, self.names)
         for name, body in found:
             self.parts.append([name, body])
+        if not self.by_hand and self.parts and self.parts[-1][0] == self.names[-1]:
+            body = self.parts[-1][1]
+            tail = _AFTER.search(body)
+            if tail and body[:tail.start()].strip():
+                self.parts[-1][1] = body[:tail.start()].strip()
+                self.note("去掉最後多出來的段落")
         order = [p[0] for p in self.parts]
         if len(set(order)) == len(order) and order != [n for n in self.names if n in order]:
             self.parts.sort(key=lambda p: self.names.index(p[0]))
@@ -822,9 +836,10 @@ def length_range(spec: Spec) -> tuple[int, int]:
     return (low * 6 // 10, high * 6 // 10) if english(spec) else (low, high)
 
 
-def check(text: str, spec: Spec) -> dict[str, Any]:
+def check(text: str, spec: Spec, *, by_hand: bool = False) -> dict[str, Any]:
     """`{text, errors, warnings, fixed}`: the repaired text with the locked lines inserted, and what is left."""
     run = _Run("", spec)
+    run.by_hand = by_hand                        # nothing that the user wrote is cut off
     run.raw = run.hide_lines(clean(text or ""))
     return run.result()
 

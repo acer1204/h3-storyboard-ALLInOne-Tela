@@ -13,7 +13,7 @@ from typing import Any
 from . import forms, graph, loras, numbers
 from .errors import ApiError
 from .graph import Pass, Plan, canvas_frames
-from .prompts.stamp import wish_changed
+from .prompts.stamp import moved, options_changed, swapped, wish_changed
 
 SIZE_WARN = 736
 LORA_FOLDER = "models/loras"
@@ -757,14 +757,25 @@ class _Check:
             return
         finally:
             _busy.on = False
+        now = answer.get("now") or {}                # the stamp if the user keeps the text
         rewrite = ("rewrite", "請 AI 重寫")
-        if wish_changed(draft):
-            self.confirm("wish_changed", "「想拍什麼」改過了，但「完整提示詞」還是照舊的那句寫的", "ai.wish",
-                         actions=[rewrite, ("keep", "照舊的提示詞生成")])
+        old_text = ("keep", "照舊的提示詞生成")
+        if wish_changed(draft) or options_changed(draft):
+            what = "「想拍什麼」" if wish_changed(draft) else "給 AI 的設定（台詞、背景等）"
+            self.confirm("wish_changed", f"{what}改過了，但「完整提示詞」還是照舊的寫的", "ai.wish", actions=[rewrite, old_text],
+                         stamp={k: now[k] for k in ("wish_sha", "ask_sha") if k in now})
+        other = swapped(draft)
+        changed = [k for k in other if not self.film or (self.used(k) and not k.startswith("audio"))]
+        begins = moved(draft) and "video:1" not in changed and (not self.film or self.used("video:1"))
+        if changed or begins:
+            what = "影片 1 改成從別的時間開始" if not changed else "首幀或尾幀換過" if self.plan.form["mode"] == "fl" else f"{_names(changed)}換過"
+            self.confirm("cards_changed", f"{what}了，但提示詞還是照舊的素材寫的", self.text_field,
+                         actions=[("back", "回去修改") if self.film else rewrite, old_text], stamp=_kept(stamp, now, set(other) - set(changed)))
         stale = [str(x) for x in answer.get("stale") or []]
         if stale:
             self.warn("prompt_stale", "提示詞寫好之後，設定已經改變：" + "、".join(stale[:6]), self.text_field,
-                      actions=[rewrite, ("keep_prompt", "保留這份提示詞")])
+                      actions=[rewrite, ("keep_prompt", "保留這份提示詞")],
+                      stamp={k: v for k, v in now.items() if k not in ("wish_sha", "ask_sha")})
         text = draft["form"]["md"]["text"] if self.film else draft["form"]["prompt"]
         if stamp["prompt_sha"] and stamp["prompt_sha"] in _digests(text):
             errors = [e for part in answer.get("parts") or [] for e in part.get("errors") or []]
@@ -849,6 +860,14 @@ def _preset(plan: Plan) -> str:
     """The name the page shows (gen.preset.* in static/js/i18n/gen.js)."""
     names = {"turbo8": "快速 8 步", "std25": "標準 25 步", "pika6": "Pika 6 步", "default": "引擎自動", "remake": "Remake 6 步"}
     return names.get(plan.preset_id) or str(plan.preset.get("name") or plan.preset_id)
+
+
+def _kept(old: dict[str, Any], now: dict[str, Any], others: set[str]) -> dict[str, Any]:
+    """The cards of a stamp after 照舊的提示詞生成. `others`: changed too, but not used now, so nobody was asked about them."""
+    if not now:
+        return {}
+    before = {x.rsplit(":", 2)[0]: x for x in old["cards"]}
+    return {"cards": [before[k] if (k := x.rsplit(":", 2)[0]) in others else x for x in now["cards"]], "trim": now["trim"]}
 
 
 def _digests(text: str) -> set[str]:

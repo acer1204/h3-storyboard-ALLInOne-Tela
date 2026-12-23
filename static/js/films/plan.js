@@ -15,6 +15,8 @@ const subs = new Set();
 let users = 0, off = null, timer = 0, seq = 0, sig = "", queue = Promise.resolve();
 
 export const getPlan = () => state;
+/** The plan of the text in the draft; null while a new text is still being read. */
+export const currentPlan = () => (state.text === draft.get(WS).form.md.text ? state.plan : null);
 export function onPlan(fn) { subs.add(fn); return () => subs.delete(fn); }
 const tell = () => { for (const fn of [...subs]) fn(state); };
 
@@ -27,8 +29,8 @@ function signature(d) {
 export function watchPlan() {
   if (users++ === 0) {
     sig = "";
-    off = draft.on(WS, () => check());
-    check(0);
+    off = draft.on(WS, (d, origin) => check(origin));
+    check("", 0);
   }
   return () => {
     if (--users > 0) return;
@@ -37,7 +39,7 @@ export function watchPlan() {
   };
 }
 
-function check(wait = 400) {
+function check(origin, wait = 400) {
   const d = draft.get(WS);
   if (!d) return;
   const now = signature(d);
@@ -48,7 +50,9 @@ function check(wait = 400) {
     seq++; Object.assign(state, { plan: null, error: null, loading: false });
     return tell();
   }
-  if (!state.loading) { state.loading = true; tell(); }
+  const other = !!state.plan && !currentPlan() && origin !== "films-raw";      // typing in the raw text keeps the list until the new plan is there
+  if (other) state.plan = null;
+  if (other || !state.loading) { state.loading = true; tell(); }
   timer = setTimeout(load, wait);
 }
 
@@ -84,6 +88,7 @@ export function commit(header, blocks, meta = {}) {
     state.writing = true;
     try {
       const { text } = await post("/api/md/write", { doc });
+      state.text = text;
       put(text, { edits: next.edits, picks: next.picks });
       if (state.plan) state.plan = { ...state.plan, doc };
     } finally { state.writing = false; }
@@ -207,9 +212,9 @@ export async function exportMd() {
 
 /** Set @segment in the given blocks (action "segment" of the long_pass issue). */
 export async function setSegment(numbers, segment) {
-  if (!state.plan) {
-    const d = draft.get(WS);
-    state.plan = await post("/api/md/plan", { text: d.form.md.text, draft: d }, { timeout: PLAN_MS });
+  if (!currentPlan()) {
+    const d = draft.get(WS), text = d.form.md.text;
+    Object.assign(state, { plan: await post("/api/md/plan", { text, draft: d }, { timeout: PLAN_MS }), text });
   }
   const doc = state.plan.doc;
   await commit(doc.header, doc.blocks.map((b) => (numbers.includes(b.n) ? { ...b, segment } : b)));

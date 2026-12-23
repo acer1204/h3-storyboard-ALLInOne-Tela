@@ -349,7 +349,11 @@ class PromptJobs(PromptCase):
         self.assertNotIn("prompt_stale", codes)
         self.assertNotIn("prompt_failed", codes)
         fresh["cards"]["image:1"] = self.picture(2, role="person")
-        self.assertIn("prompt_stale", self.codes(fresh))
+        self.assertTrue({"prompt_stale", "cards_changed"} <= set(self.codes(fresh)))
+        fresh["form"]["prompt"] += "<d>[Chinese] </d>"           # changed by hand: still written for the other picture
+        self.assertIn("cards_changed", self.codes(fresh))
+        fresh["stamp"] = None                                    # 保留這份提示詞
+        self.assertNotIn("cards_changed", self.codes(fresh))
 
     def errors_of(self, text: str) -> list[dict]:
         return module("prompts.validate").check(text, spec())["errors"]
@@ -574,7 +578,7 @@ class PromptJobs(PromptCase):
         draft = self.swap()
         draft["form"]["prompt"] = six_sections()
         reply = self.http.post("/api/prompt/check", {"draft": draft})
-        self.assertEqual((reply.status, set(reply.json)), (200, {"text", "parts", "stale"}), reply)
+        self.assertEqual((reply.status, set(reply.json)), (200, {"text", "parts", "stale", "now"}), reply)
         self.assertEqual(reply.json["parts"][0]["errors"], [])
         draft["form"]["prompt"] = six_sections().replace("summary:", "")
         self.assertTrue(self.http.post("/api/prompt/check", {"draft": draft}).json["parts"][0]["errors"])

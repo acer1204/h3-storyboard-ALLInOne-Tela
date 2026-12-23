@@ -6,9 +6,11 @@ import { get, post, put, thumbUrl } from "../core/api.js";
 import * as store from "../core/store.js";
 import * as events from "../core/events.js";
 import * as draftOf from "../core/draft.js";
+import * as check from "../core/check.js";
 import { go } from "../core/router.js";
 import { ask, toast, copy, busy } from "../core/ui.js";
 import { mountEditor } from "./editor.js";
+import { hasSections } from "./syntax.js";
 import { btn, lock, relabel, note, isFrame, errText, withOwnSound } from "./bits.js";
 
 const ACTIVE = ["queued", "waiting_gpu", "running"];
@@ -19,11 +21,22 @@ const UNIT_BADGE = { todo: "b-mut", writing: "b-run", ok: "b-ok", warn: "b-warn"
 const WISH_MAX = 4000;
 const path = (id, tail = "") => `/api/prompt/jobs/${encodeURIComponent(id)}${tail}`;
 
+/** The prompt in the box describes pictures that were replaced: only the sentence it was written for still counts. */
+async function swappedWish(ws, draft) {
+  if (!draft.stamp?.job || !hasSections(draft.form.prompt) || !(check.get(ws)?.issues || []).some((i) => i.code === "cards_changed")) return null;
+  try {
+    const wish = (await get(path(draft.stamp.job))).input.draft.ai.wish;
+    return hasSections(wish) ? "" : wish;
+  } catch { return ""; }
+}
+
 /** Creates a job from the draft of ws. Resolves to the id, "" when the server refused (a toast says why). */
 export async function startPromptJob(kind, ws, { card = null } = {}) {
   const draft = JSON.parse(JSON.stringify(draftOf.get(ws)));
   // Without a wish the text of the prompt box is the wish: a plain sentence, or a prompt to divide into parts.
-  if (kind === "single" && !draft.ai.wish.trim()) draft.ai.wish = (draft.form.prompt || "").slice(0, WISH_MAX);
+  if (kind === "single" && !draft.ai.wish.trim()) {
+    draft.ai.wish = (await swappedWish(ws, draft)) ?? (draft.form.prompt || "").slice(0, WISH_MAX);
+  }
   try {
     const { id } = await post("/api/prompt/jobs", { kind, draft, card, idem: uid() });
     if (kind === "single") store.set(`prompt.job.${ws}`, id);
@@ -111,10 +124,13 @@ export function patchChanges(draft, patch) {
 /**
  * mountPromptJob(el, {id, apply, auto, onApply, onClose, onState})
  * apply: show 套用 (default for `single`). Film pipelines show their own confirm pages for `ask`.
- * auto(): true when the finished text may go into the prompt box without a click; asked once.
+ * auto(): true when the finished text may go into the prompt box without a click;
+ * asked again until the text is in or decided about. onRedo(): the text of this job is written again or was changed here.
+ * onSame(): the box holds the finished text; onAnswer(): a question of the job was answered.
+ * fillIn(): applies the text; before(): the text it replaced or ""; putBack(): puts that one into the box again.
  */
-export function mountPromptJob(el, { id, apply = null, auto = null, onApply, onClose, onState } = {}) {
-  let job = null, patch = null, patchRev = -1, gone = false, zh = false, done = null, using = false;
+export function mountPromptJob(el, { id, apply = null, auto = null, fillIn = null, before = null, putBack = null, onRedo, onSame, onAnswer, onApply, onClose, onState } = {}) {
+  let job = null, patch = null, patchRev = -1, patchOf = -1, gone = false, zh = false, done = null, using = false, refused = -1;
   const bodies = new Map();                 // unit number -> controls of its open body
   const opened = new Map();                 // unit number -> open by the user (true, false)
 
@@ -222,6 +238,7 @@ export function mountPromptJob(el, { id, apply = null, auto = null, onApply, onC
         [...list.children].forEach((x) => { x.disabled = true; });
         b.classList.add("on");
         const ok = await call("/answer", { step: "who", base_rev: job.rev, data: { id: p.id } });
+        if (ok) onAnswer?.();
         if (!ok) { b.classList.remove("on"); [...list.children].forEach((x) => { x.disabled = false; }); }
       });
       list.append(b);
@@ -283,7 +300,8 @@ export function mountPromptJob(el, { id, apply = null, auto = null, onApply, onC
         editing = false;
         ed.setReadonly(true);
         job.units = job.units.map((x) => (x.n === n ? got.unit : x));
-        patchRev = -1;
+        onRedo?.();
+        patchRev = patchOf = -1;
         draw();
         watch.pull();
         events.poke();
@@ -298,7 +316,11 @@ export function mountPromptJob(el, { id, apply = null, auto = null, onApply, onC
     async function rewrite() {
       const got = await ask({ title: t("prompt.unit.rewrite"), body: t("prompt.unit.rewriteHint"), input: { value: "", placeholder: t("prompt.unit.rewritePh") },
         buttons: [{ id: "ok", label: t("prompt.unit.rewrite"), kind: "primary" }, { id: "no", label: t("prompt.cancel"), kind: "ghost" }] });
-      if (got?.id === "ok") await call(`/units/${n}/rewrite`, { note: got.value || "", base_rev: unit.rev });
+      const row = got?.id === "ok" && await call(`/units/${n}/rewrite`, { note: got.value || "", base_rev: unit.rev });
+      if (!row) return;
+      if (job.rev < row.rev) job = { ...job, state: row.state };        // the old text is not taken for the new one
+      onRedo?.();
+      draw();                                                           // it may be finished already
     }
     function buttons() {
       const writing = unit.state === "writing";
@@ -331,6 +353,7 @@ export function mountPromptJob(el, { id, apply = null, auto = null, onApply, onC
     if (patchRev === rev) return;
     patchRev = rev;
     try { patch = await get(path(id, "/apply")); } catch (e) { patch = { failed: errText(e) }; }
+    if (patchRev === rev) patchOf = rev;                    // the text at hand is the one of this revision
     if (!gone) drawFoot();
   }, 50);
 
@@ -341,7 +364,8 @@ export function mountPromptJob(el, { id, apply = null, auto = null, onApply, onC
     if (patch.failed) { foot.append(note("err", patch.failed)); return; }
     const draft = draftOf.get(wsOf()), changes = patchChanges(draft, patch);
     const failed = job.units.some((u) => u.state === "fail"), used = draft.stamp?.job === id;
-    if (!used && !failed && !using && auto?.()) { done = { changes, warnings: patch.warnings || [] }; use(); return; }
+    const differs = (draft.form.prompt || "").trim() !== (patch.form?.prompt || "").trim();
+    if ((!used || differs) && !failed && !using && patchOf === job.rev && refused !== job.rev && auto?.()) { done = { changes, warnings: patch.warnings || [] }; use(); return; }
     const told = used ? done : { changes, warnings: patch.warnings || [] };
     if (told?.changes.length) {
       foot.append(h("div", { class: "pr-changes" }, h("span", { class: "flabel" }, t(used ? "prompt.apply.changed" : "prompt.apply.changes")),
@@ -349,8 +373,14 @@ export function mountPromptJob(el, { id, apply = null, auto = null, onApply, onC
     }
     for (const w of told?.warnings || []) foot.append(note("warn", w));
     if (failed) foot.append(note("err", t("prompt.apply.failed")));
-    const box = draft.form.prompt || "", same = used && box.trim() === (patch.form?.prompt || "").trim();
-    if (same) { foot.append(h("p", { class: "hint" }, t("prompt.apply.used"))); return; }
+    const box = draft.form.prompt || "", same = box.trim() === (patch.form?.prompt || "").trim();
+    if (same) {
+      if (patchOf === job.rev) onSame?.();
+      const old = (before?.() || "").trim();
+      foot.append(h("div", { class: "row pr-foot" }, h("span", { class: "hint" }, t("prompt.apply.used")),
+        old && old !== box.trim() ? btn(t("prompt.apply.back"), () => { putBack(); draw(); }, { ic: "back" }) : null));
+      return;
+    }
     const b = btn(t(used ? "prompt.apply.again" : failed ? "prompt.apply.anyway" : box.trim() ? "prompt.apply.go" : "prompt.apply.fill"), () => busy(b, use()), { kind: used || failed ? "ghost" : "primary", mini: false });
     if (!used && !failed && box.trim()) foot.prepend(h("p", { class: "pr-new" }, h("b", null, t("prompt.apply.new")), " ", t("prompt.apply.newHint")));
     foot.append(h("div", { class: "row pr-foot" }, b));
@@ -358,13 +388,13 @@ export function mountPromptJob(el, { id, apply = null, auto = null, onApply, onC
 
   async function use() {
     using = true;
-    const ws = wsOf(), before = JSON.parse(JSON.stringify(draftOf.get(ws)));
+    const ws = wsOf(), was = JSON.parse(JSON.stringify(draftOf.get(ws)));
     try {
-      await draftOf.flush(ws);
-      await draftOf.apply(ws, { prompt_job: id });
-      toast(t("prompt.apply.done"), { kind: "ok", action: { label: t("prompt.undo"), run: () => draftOf.replace(ws, before, "undo") } });
+      if (fillIn) await fillIn();
+      else { await draftOf.flush(ws); await draftOf.apply(ws, { prompt_job: id }); }
+      toast(t("prompt.apply.done"), { kind: "ok", action: { label: t("prompt.undo"), run: () => draftOf.replace(ws, was, "undo") } });
       onApply?.(job);
-    } catch (e) { toast(errText(e), { kind: "error" }); }
+    } catch (e) { refused = job.rev; toast(errText(e), { kind: "error" }); }
     using = false;
     if (!gone) draw();
   }
@@ -392,6 +422,7 @@ export function mountPromptJob(el, { id, apply = null, auto = null, onApply, onC
   badge.textContent = t("prompt.loading");
 
   return {
+    refresh() { draw(); },
     unmount() {
       gone = true;
       clearInterval(clock);

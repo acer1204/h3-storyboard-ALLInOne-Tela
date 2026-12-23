@@ -26,6 +26,10 @@ const isRaw = (it) => !promptOf(it) || it.state === 'fail';
 
 /** Freezes the present form of a workspace as a new card of the list. Resolves to the Item or null. */
 export async function addToBatch(ws, quiet = false) {
+  if (!quiet) {
+    const { askFirst } = await import('../gen/submit.js');
+    if (!await askFirst(ws)) return null;
+  }
   const d = draft.get(ws);
   if (!d) return null;
   const items = await add(ws, [structuredClone(d)]);
@@ -172,7 +176,7 @@ export function mountBatch(el, { ws }) {
     };
   }
   async function act(kind, fn) {
-    await flushAll();
+    if (!await flushAll()) return null;
     const ids = targets()[kind].map((x) => x.id);
     if (!ids.length) { toast(t('records.batch.nothing'), { kind: 'warn' }); return null; }
     return fn(ids);
@@ -243,7 +247,12 @@ export function mountBatch(el, { ws }) {
 
   // ---- one card
   const dirty = new Map();
-  function flushAll() { return Promise.all([...dirty.values()].map((f) => f())); }
+  const saving = new Map();        // card id -> the save on its way; resolves to true when the card is stored
+  /** Resolves to false when a card could not be stored; the reason is already on the page. */
+  async function flushAll() {
+    dirty.forEach((f) => f());
+    return (await Promise.all(saving.values())).every(Boolean);
+  }
 
   function make(item) {
     const id = item.id;
@@ -260,14 +269,22 @@ export function mountBatch(el, { ws }) {
     e.job.title = t('records.open');
     e.edit = btn(t('records.batch.edit'), { icon: 'edit', title: t('records.batch.edit_hint'), only: true, onclick: () => back(id) });
     e.del = btn(t('records.delete'), { icon: 'x', only: true, onclick: () => run(async () => { const r = await post('/api/items/delete', { ids: [id] }); gone(r.ids || []); }) });
-    e.go = btn(t('records.batch.send_one'), { icon: 'send', onclick: () => busy(e.go, flushAll().then(() => (promptOf(items.get(id)) ? send([id]) : write([id], true)))).then(draw) });
-    e.ai = btn(t('records.batch.write_one'), { icon: 'magic', onclick: () => busy(e.ai, flushAll().then(() => write([id], false))).then(draw) });
+    e.go = btn(t('records.batch.send_one'), { icon: 'send', onclick: () => busy(e.go, flushAll().then((ok) => ok && (promptOf(items.get(id)) ? send([id]) : write([id], true)))).then(draw) });
+    e.ai = btn(t('records.batch.write_one'), { icon: 'magic', onclick: () => busy(e.ai, flushAll().then((ok) => ok && write([id], false))).then(draw) });
     e.tick.addEventListener('change', () => { if (e.tick.checked) ticks.add(id); else ticks.delete(id); draw(); });
 
-    const store = async () => {
+    const store = () => {
       later.cancel();
+      const p = save(saving.get(id)).finally(() => { if (saving.get(id) === p) saving.delete(id); });
+      saving.set(id, p);
+      return p;
+    };
+    const save = async (before) => {
+      const ok = await before;       // its answer brings the rev that this save needs
       const it = items.get(id);
-      if (!it || !dirty.has(id)) return;
+      if (!it) return true;
+      if (!dirty.has(id)) return ok !== false;
+      let good = false;
       const d = structuredClone(it.draft);
       d.ai = { ...d.ai, wish: e.wish.value };
       d.form = { ...d.form, prompt: e.prompt.value };
@@ -276,6 +293,7 @@ export function mountBatch(el, { ws }) {
       try {
         const res = await put(`/api/items/${id}`, { base_rev: it.rev, draft: d, title: it.title });
         put1(res);
+        good = true;
         txt(e.saved, t('records.saved'));
         setTimeout(() => { if (e.saved.textContent === t('records.saved')) txt(e.saved, ''); }, 1800);
       } catch (err) {
@@ -286,6 +304,7 @@ export function mountBatch(el, { ws }) {
         }
       }
       draw();
+      return good;
     };
     const later = debounce(store, 900);
     for (const a of [e.wish, e.prompt]) {
@@ -378,7 +397,7 @@ export function mountBatch(el, { ws }) {
   }
   /** Moves the card back into the form; the form of before can be brought back. */
   async function back(id) {
-    await flushAll();
+    if (!await flushAll()) return;
     const it = items.get(id);
     if (!it) return;
     const before = draft.get(ws);
