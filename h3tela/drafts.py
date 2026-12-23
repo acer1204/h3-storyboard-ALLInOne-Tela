@@ -125,7 +125,7 @@ def apply_patch(draft: dict, patch: dict) -> tuple[dict, list[dict]]:
     for name in ("film", "models", "ai"):
         for key, value in (patch.get(name) or {}).items():
             new.setdefault(name, {})[key] = copy.deepcopy(value)
-    for name in ("loras", "recipe", "must", "triggers", "title", "stamp"):
+    for name in ("loras", "recipe", "must", "triggers", "title", "stamp", "seed"):
         if patch.get(name) is not None:
             new[name] = copy.deepcopy(patch[name])
     return new, diff(draft, new)

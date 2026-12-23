@@ -100,7 +100,8 @@ class Browser:
             if value:
                 return value
             if time.monotonic() > end:
-                raise AssertionError(f"timeout: {what or code}")
+                shown = self.run("return seen('.sheet, .toast, .g-chip').map((e) => e.innerText.slice(0, 300))")
+                raise AssertionError(f"timeout: {what or code}; the page shows {shown}")
             time.sleep(0.05)
 
     def size(self, width: int, height: int = 900) -> None:

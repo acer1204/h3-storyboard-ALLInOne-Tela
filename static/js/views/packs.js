@@ -131,15 +131,20 @@ function readPage(id, host, signal) {
 function detail(el, id) {
   const s = scope(), stop = new AbortController();
   s.add(() => stop.abort());
-  let pack = null, inner = null, reading = false;
+  let pack = null, inner = null, reading = false, shown = "";
   const title = E("h1", { class: "vh", text: t("films.packs.title") }), sub = E("p", { class: "vs" });
   const body = E("div"), hidden = E("div", { class: "fm-hidden" });
   put(el, E("div", { class: "fm-backrow" }, btn(t("films.packs.back"), () => go("packs"), { ic: "back" })), title, sub, body, hidden);
   put(body, spinner());
 
-  async function load() {
-    try { pack = await get(`/api/packs/${encodeURIComponent(id)}`); }
-    catch (e) { if (inner) { inner.end(); inner = null; } put(body, errorBox(e, e.code === "not_found" ? null : load)); return; }
+  /** `changed`: after a "pack" event, which also comes without other shots; then the page stays as it is. */
+  async function load(changed = false) {
+    let now;
+    try { now = await get(`/api/packs/${encodeURIComponent(id)}`); }
+    catch (e) { if (changed) return; if (inner) { inner.end(); inner = null; } put(body, errorBox(e, e.code === "not_found" ? null : () => load())); return; }
+    if (stop.signal.aborted || (changed && (reading || JSON.stringify(now.shots) === shown))) return;
+    pack = now;
+    shown = JSON.stringify(pack.shots);
     title.textContent = pack.name;
     sub.textContent = pack.needs_browser && !pack.shots.length ? t("films.packs.unread") : t("films.packs.meta", { n: pack.shots.length, len: secs(pack.shots.reduce((a, x) => a + (Number(x.seconds) || 0), 0)), ratio: pack.aspect_ratio || "—" });
     if (pack.needs_browser && !pack.shots.length) read();
@@ -169,7 +174,7 @@ function detail(el, id) {
     shots(body, pack, inner, (p) => { pack = p; });
   }
   s.add(() => inner && inner.end());
-  s.add(events.on("pack", (d) => { if (d.id === id && d.gone) go("packs"); }));
+  s.add(events.on("pack", (d) => { if (d.id !== id) return; if (d.gone) go("packs"); else load(true); }));
   load();
   return { unmount() { s.end(); } };
 }

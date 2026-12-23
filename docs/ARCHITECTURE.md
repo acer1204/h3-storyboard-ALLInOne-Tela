@@ -560,7 +560,7 @@ Pack = {"id":"","name":"","created":ms,"kind":"zip|folder","source":"<absolute p
 | POST `/api/prompt/jobs/{id}/cancel`, `/resume` | A | `{}` | PromptRow |
 | DELETE `/api/prompt/jobs/{id}` | A | | `{}`; not while running |
 | GET `/api/prompt/jobs/{id}/apply` | A | | Patch (section 7.6). `done` only, else 409 `wrong_state` **[differs]** from PROMPTING 8.2 (no rendering of a half-written film in v1.00); a film with a `fail` unit that is not skipped: 422 `md_invalid`, `details.units` |
-| POST `/api/prompt/check` | A | `{draft}` | `{text,parts:[{errors,warnings,fixed}],stale:["…"]}` |
+| POST `/api/prompt/check` | A | `{draft}` | `{text,parts:[{errors,warnings,fixed}],stale:["…"],now}` (`now` = the stamp if the user keeps this text for the present settings) |
 | POST `/api/prompt/split_shots` | A | `{text,windows:[Window]}` | `{text,parts:int,warnings:[]}` |
 | POST `/api/prompt/brief` | A | `{draft}` | `{text}` 改寫要求 with window times |
 | POST `/api/prompt/hans` | A | `{text}` | `{text,changed:bool}` |
@@ -852,8 +852,8 @@ Patch = {"ws":"replace","form":{…only changed keys, nested…},"cards":{"video
 Stamp = {"job":"","profile":"","skill":"","version":"","mode":"","remake":false,"cards":["image:1:<sha16>:person"],"trim":[0,0],
          "frames":124,"windows":1,"audio":"forced","ratio":"16:9","prompt_sha":""}
 ```
-`cards_replace:true` (films): the whole card set of the job replaces the one in `md`. null = keep the value of the workspace. Values of the patch follow `PROMPTING.md` 10.2.
-A **film** patch always carries, from the job's draft: `models`, `loras`, `recipe`, `must`, `triggers`, `title` and `form.{mode, preset, sampler, steps, cfg, shift_v, shift_a, ratio, side, cw, ch, audio, output, up}`. The profile was chosen for these models; with whatever was last set in `md` the prompts would not fit and the stamp would be stale at once. `apply_patch` sets keys, never deletes others, except `cards_replace` and `looks` (merged per picture number). A `single` patch goes to the workspace of the job's draft; story and rfilm go to `md`.
+`cards_replace:true` (films): the whole card set of the job replaces the one in `md`. null = keep the value of the workspace, except inside `film`, where it is a value. Values of the patch follow `PROMPTING.md` 10.2.
+A **film** patch always carries, from the job's draft: `models`, `loras`, `recipe`, `must`, `triggers`, `title`, `seed` (only a film patch has this key) and `form.{mode, preset, sampler, steps, cfg, shift_v, shift_a, ratio, side, cw, ch, audio, output, up, ref_size, refmods, dials, inpaint, cn, engine, release_vram}`, so that nothing set for the film before stays active. `film` is always `{"picks":null,"join":"auto","sound":"auto"}`: all blocks, joined. The profile was chosen for these models; with whatever was last set in `md` the prompts would not fit and the stamp would be stale at once. `apply_patch` sets keys, never deletes others, except `cards_replace` and `looks` (merged per picture number). A `single` patch goes to the workspace of the job's draft; story and rfilm go to `md`.
 
 ### 7.7 B6
 
@@ -898,7 +898,7 @@ Second run in `preparing` (nobody is there to answer): only `block` codes count,
 | Level | Codes |
 |---|---|
 | block | `comfy_offline` `engine_missing` `ffmpeg_missing` (only if ffmpeg is needed) `checkpoint_missing` `encoder_missing` `lora_missing` `preset_lora_missing` (`details {file,folder}`) `path_not_ascii` (T20) `prompt_empty` P `block_prompt_empty` P `video1_missing` `video1_reserved` `media_missing` `ratio_required` (multi without video, ratio auto; carries action `ratio` with the nearest ratio of picture 1) `first_missing` `last_missing` `remake_model_missing` `remake_edit_model` (Remake "edit" checkpoints need sigmas the plugin does not send) `remake_media_missing` `inpaint_mask_missing` `inpaint_mask_video1` `inpaint_canvas_missing` `canvas_short` `inpaint_sound` `inpaint_with_cn` `cn_file_missing` `cn_range` `cn_source_missing` `cn_windowed` `up_file_missing` `up_remake` `up_model_missing` `white_unavailable` `tag_not_sent` P (`details.tag`, per block) `md_invalid` `md_none_picked` `md_block_media` `md_passthrough` (whole mode, no video 1, over 20 s) `pack_missing` `pack_invalid` `prefix_invalid` `trim_invalid` `number_invalid` `file_gone` |
-| confirm | `long_pass` `same_graph` `window_parts` P `prompt_failed` P `path_unknown` (`details.name`; non-ASCII name whose file could not be located) |
+| confirm | `long_pass` `same_graph` `window_parts` P `prompt_failed` P `wish_changed` P (also for the options of the AI panel, `stamp.ask_sha`) `cards_changed` P (a card holds another file than the one the prompt was written for, or video 1 begins elsewhere; also when the prompt was changed by hand; in `md` only cards of the picked blocks) `path_unknown` (`details.name`; non-ASCII name whose file could not be located) |
 | warn | `family_mismatch` `preset_changed` `accel_mix` `audio_generated` `cfg_windows` `neg_inactive` `canvas_short` `autofill_on` P `autofill_off` P `looks_unused` P `looks_env_dropped` P `same_person_cards` `cards_unsent` `tags_in_frame_mode` P `parts_one_window` P `reload` `memory` `size_high` `md_block_unused` `md_gap_included` `md_one_window` `md_union_pictures` `md_directive_ignored` `cn_video1` `face_skipped` `save_forced` `prompt_stale` P `weight_syntax` P `unverified_combo` `desc_missing_audio` `pack_cut_forced` (a picked shot asks for 接續 but its predecessor is not picked) |
 
 - Length of a pass in an md block = the `17k+5` rounding of (`block_frames` + lead), lead = crossfade frames, at most the block's start frame, 0 with `@continue` or `@relay` (`numbers.pass_frames`). 10 s with a 12-frame crossfade is 260 frames, not 243. The same number decides `long_pass`, whether `@segment` applies (pass longer than its window) and `MdPlan.blocks[].frames`. `@passthrough` renders nothing and never counts.
@@ -924,7 +924,7 @@ Second run in `preparing` (nobody is there to answer): only `block` codes count,
 | `back` | closes the dialog and focuses `field` |
 | `split_shots` | `/api/prompt/split_shots`, result into the prompt |
 | `llm_parts`, `rewrite` (F3) | `startPromptJob("single", ws)` |
-| `keep_prompt` | `stamp:null` |
+| `keep_prompt` | `stamp` = old stamp + `details.stamp`, so the next change is noticed again; `null` without it |
 | `write_looks` (F3) | `writeLooks(ws)`: appends the look cards as sentences to the prompt and shows the change |
 | `new_seed` | `seed.mode:"random"` |
 | `show` | opens `#/history/<details.job>` |

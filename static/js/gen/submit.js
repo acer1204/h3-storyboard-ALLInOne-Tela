@@ -15,8 +15,17 @@ import { ACTIVE, cardLabel, clone, ensureCss, errText, issueText, num, presetNam
 // ---- actions of an issue --------------------------------------------------------------------------------
 
 const foreign = new Map();
-/** fn(ws, issue, action) for ids that belong to another module; a result of true = done, check again. */
+/** fn(ws, issue, action, ctx) for ids that belong to another module; a result of true = done, check again. */
 export function registerAction(id, fn) { foreign.set(id, fn); }
+let extra = null;
+/** fn(ws) -> issue or null: a question that only the page can ask, before anything is checked or sent. */
+export function registerQuestion(fn) { extra = fn; }
+/** Asks it, if there is one; true = go on. */
+export async function askFirst(ws, ctx = context(ws, null)) {
+  ensureCss();
+  const issue = extra?.(ws);
+  return !issue || question(ctx, issue);
+}
 
 // Handlers get ctx {ws, own, d, set(path, value), confirm}. true = something changed, check again;
 // "stay" = keep the dialog open; anything else ends the sending.
@@ -31,7 +40,11 @@ const own = {
   async by_cuts(ctx) { await byCuts(ctx.ws, ctx.own ? ctx.d : null); return false; },
   windows(ctx) { ctx.set("form.window.on", true); return true; },
   seconds10(ctx) { ctx.set("form.seconds", 10); return true; },
-  keep(ctx, issue) { ctx.confirm.add(issue.code); return true; },
+  keep(ctx, issue) {
+    ctx.confirm.add(issue.code);
+    if (["cards_changed", "wish_changed"].includes(issue.code) && !ctx.own) own.keep_prompt(ctx, issue);        // decided once, not at every press
+    return true;
+  },
   back(ctx, issue) { if (!ctx.own) focusField(ctx.ws, issue.field, issue.block); return false; },
   async split_shots(ctx) {
     const r = await post("/api/prompt/split_shots", { text: ctx.d.form.prompt, windows: ctx.pf?.numbers?.windows || [] });
@@ -40,7 +53,13 @@ const own = {
     toast(t("gen.split.done", { n: r.parts }), { kind: "ok" });
     return true;
   },
-  keep_prompt(ctx) { ctx.set("stamp", null); return true; },
+  /** The text stays for what is there now. The stamp says so, so that the next change is asked about again. */
+  keep_prompt(ctx, issue) {
+    const { stamp } = ctx.d, now = issue?.details?.stamp;
+    if (stamp?.job) foreign.get("text_decided")?.(stamp.job);
+    ctx.set("stamp", stamp && now && Object.keys(now).length ? { ...stamp, ...now } : null);
+    return true;
+  },
   new_seed(ctx) { ctx.set("seed.mode", "random"); return true; },
   show(ctx, issue) { if (issue.details?.job) go("history", issue.details.job); return false; },
   ratio(ctx, issue) { ctx.set("form.ratio", issue.details.value); return true; },
@@ -67,7 +86,7 @@ const known = (id) => id in own || foreign.has(id);
 async function act(ctx, issue, action) {
   try {
     if (action.id in own) return await own[action.id](ctx, issue, action);
-    return await foreign.get(action.id)?.(ctx.ws, issue, action);
+    return await foreign.get(action.id)?.(ctx.ws, issue, action, ctx);
   } catch (e) { toast(errText(e), { kind: "error" }); return "stay"; }
 }
 
@@ -206,6 +225,7 @@ export async function submit(ws, { draft: given = null, confirm = [], title = ""
   const idem = uid(); // one id per press: repeating the request can never start a second render
   let told = null;    // issues of a refused request, shown before the next check
   try {
+    if (!given && !await askFirst(ws, ctx)) return null;
     for (let round = 0; round < 30; round++) {
       let issues = told;
       told = null;

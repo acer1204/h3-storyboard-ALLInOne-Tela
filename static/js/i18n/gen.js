@@ -128,7 +128,7 @@ export default {
 
   "gen.chip.wait": "檢查中", "gen.chip.ok": "可以生成", "gen.chip.bad": "{n} 個必須處理", "gen.chip.warn": "{n} 項提醒", "gen.chip.title": "送出前檢查", "gen.chip.none": "可以生成。",
   "gen.lv.block": "必須處理", "gen.lv.confirm": "要確認", "gen.lv.warn": "提醒", "gen.goto": "前往修改",
-  "gen.blocked.title": "還有 {n} 件事要先處理", "gen.ask.title": "送出前確認", "gen.ask.long_pass": "一次生成太長", "gen.ask.same_graph": "還沒有改任何東西", "gen.ask.window_parts": "提示詞段數和窗口數不同", "gen.ask.prompt_failed": "提示詞沒有通過檢查", "gen.ask.path_unknown": "找不到模型檔的位置",
+  "gen.blocked.title": "還有 {n} 件事要先處理", "gen.ask.title": "送出前確認", "gen.ask.long_pass": "一次生成太長", "gen.ask.same_graph": "還沒有改任何東西", "gen.ask.window_parts": "提示詞段數和窗口數不同", "gen.ask.prompt_failed": "提示詞沒有通過檢查", "gen.ask.cards_changed": "素材換過了，提示詞還是舊的", "gen.ask.text_unused": "AI 寫的新提示詞還沒有使用", "gen.ask.text_coming": "AI 還沒寫完", "gen.ask.path_unknown": "找不到模型檔的位置",
   "gen.act.trim10": "只用前 10 秒", "gen.act.by_cuts": "按鏡頭分段生成", "gen.act.windows": "分段計算", "gen.act.seconds10": "改成 10 秒", "gen.act.segment": "長的塊改用分段", "gen.act.keep": "照樣生成", "gen.act.back": "回去修改",
   "gen.act.split_shots": "按 [Shot] 標記分段", "gen.act.llm_parts": "請 AI 分段", "gen.act.rewrite": "請 AI 重寫", "gen.act.keep_prompt": "保留這份提示詞", "gen.act.write_looks": "寫進提示詞", "gen.act.new_seed": "換一個種子", "gen.act.show": "看上次的結果",
   "gen.act.ratio": "用建議的比例", "gen.act.copy_link": "複製連結", "gen.act.goto": "前往設定",

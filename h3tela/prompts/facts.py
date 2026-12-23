@@ -15,6 +15,7 @@ from typing import Any, Callable
 from .. import forms, numbers
 from ..errors import ApiError
 from .hans import to_hans
+from .stamp import written
 from .validate import Spec, has_fields
 from .windows_text import align_line
 
@@ -236,7 +237,7 @@ def wish_of(draft: dict[str, Any]) -> str:
     """What the user wants: the wish field, or a prompt box with a plain sentence."""
     wish = draft["ai"]["wish"].strip()
     text = draft["form"]["prompt"].strip()
-    if not wish and text and not has_fields(text) and not draft["stamp"]:
+    if not wish and text and not has_fields(text) and not written(draft):
         wish = text
     return to_hans(wish)[:4000]
 

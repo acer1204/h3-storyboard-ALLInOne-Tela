@@ -12,7 +12,8 @@ from . import budget, facts as fx, stamp, writer
 from .validate import check as check_text, check_free, has_fields
 from .windows_text import seconds_of
 
-FILM_FORM = ("mode", "preset", "sampler", "steps", "cfg", "shift_v", "shift_a", "ratio", "side", "cw", "ch", "audio", "output", "up")
+FILM_FORM = ("mode", "preset", "sampler", "steps", "cfg", "shift_v", "shift_a", "ratio", "side", "cw", "ch", "audio", "output", "up",
+             "ref_size", "refmods", "dials", "inpaint", "cn", "engine", "release_vram")
 IMAGE_TOKENS = math.ceil(1024 * 768 / 784)
 
 
@@ -85,7 +86,9 @@ def _film(engine: Any, doc: dict[str, Any]) -> dict[str, Any]:
     new.update(prompt="", auto_fill=False, window={"on": False}, face={"mode": "off"})
     new["md"] = {"text": result["md_text"], "path": "", "name": result["name"], "start": "顺序生成", "numbers": "1", "edits": {},
                  "render": "blocks"}
-    patch.update(form=new, cards=copy.deepcopy(draft["cards"]), cards_replace=True, models=copy.deepcopy(draft["models"]),
+    # ticks and joins of the film before would leave out blocks of this one
+    patch.update(form=new, cards=copy.deepcopy(draft["cards"]), cards_replace=True, seed=copy.deepcopy(draft["seed"]),
+                 film={"picks": None, "join": "auto", "sound": "auto"}, models=copy.deepcopy(draft["models"]),
                  loras=copy.deepcopy(draft["loras"]), recipe=draft["recipe"], must=draft["must"], triggers=draft["triggers"],
                  title=draft["title"] or doc["title"])
     base = {**forms.default_draft("md"), "title": patch["title"]}
@@ -102,22 +105,22 @@ def _film(engine: Any, doc: dict[str, Any]) -> dict[str, Any]:
 # ---------------------------------------------------------------- check
 
 def check(engine: Any, draft: dict[str, Any]) -> dict[str, Any]:
-    """`{text, parts:[{errors, warnings, fixed}], stale}` for the prompt box or the md of a draft."""
+    """`{text, parts:[{errors, warnings, fixed}], stale, now}` for the prompt box or the md of a draft."""
     from .. import preflight
     app = engine.app
     result = preflight.run(app, draft, prompt=False)
-    old = stamp.stale(draft, result)
+    old, now = stamp.stale(draft, result), stamp.renew(draft, result)
     if draft["ws"] == "md":
         text = draft["form"]["md"]["text"]
         tags = [forms.tag_of(k) for k in draft["cards"]] + (["<Audio 1>"] if "video:1" in draft["cards"] else [])
         parts = [_part(check_free(block["prompt"], tags)) for block in md.parse(text)["blocks"]] if text.strip() else []
-        return {"text": text, "parts": parts, "stale": old}
+        return {"text": text, "parts": parts, "stale": old, "now": now}
     text = draft["form"]["prompt"]
     if draft["ws"] not in forms.GENERATE or not text.strip():
-        return {"text": text, "parts": [], "stale": old}
+        return {"text": text, "parts": [], "stale": old, "now": now}
     facts = fx.collect(app, draft, cuts="known", strict=False, check=result)
     if not has_fields(text) and not draft["stamp"]:
-        return {"text": text, "parts": [_part(check_free(text, facts.tags))], "stale": old}
+        return {"text": text, "parts": [_part(check_free(text, facts.tags))], "stale": old, "now": now}
     pieces = forms.split_parts(text)
     profile = _profile(engine, draft, facts, pieces[0])
     found = []
@@ -130,7 +133,7 @@ def check(engine: Any, draft: dict[str, Any]) -> dict[str, Any]:
             spec.must_tags = []
         found.append(check_text(piece, spec))
     return {"text": forms.join_parts([f["text"] for f in found]) if len(found) > 1 else found[0]["text"], "parts": [_part(f) for f in found],
-            "stale": old}
+            "stale": old, "now": now}
 
 
 def _part(found: dict[str, Any]) -> dict[str, Any]:

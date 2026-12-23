@@ -17,7 +17,7 @@ import { mountBody, windowsOf } from "./windows.js";
 import { openTemplates } from "./templates.js";
 import { openFill } from "./fill.js";
 import { openLooks, writeLooks, hasLook } from "./looks.js";
-import { mountAI, startWriting } from "./ai.js";
+import { mountAI, startWriting, unusedText, newText, oldText, decide } from "./ai.js";
 import { findings, copyText } from "./job.js";
 
 const GEN = ["multi", "replace", "fl", "t2v"];
@@ -31,8 +31,13 @@ async function rewrite(ws) {
   return !!id;
 }
 const ready = import("../gen/submit.js").then((m) => {
-  m.registerAction("llm_parts", (ws) => rewrite(ws));
-  m.registerAction("rewrite", (ws) => rewrite(ws));
+  // false: the sending ends here, the new text has to be written first
+  m.registerAction("llm_parts", async (ws) => { await rewrite(ws); return false; });
+  m.registerAction("rewrite", async (ws) => { await rewrite(ws); return false; });
+  m.registerQuestion(unusedText);
+  m.registerAction("new_text", newText);
+  m.registerAction("old_text", oldText);
+  m.registerAction("text_decided", decide);
   m.registerAction("write_looks", (ws) => writeLooks(ws));
 }).catch((e) => console.warn("prompt: actions not registered", e));
 export { ready };
@@ -291,7 +296,11 @@ export function mountPrompt(el, { ws }) {
 
   const ACTIONS = {
     rewrite: () => rewrite(ws), llm_parts: () => rewrite(ws), split_shots: splitShots, write_looks: () => writeLooks(ws),
-    keep_prompt: () => draftOf.patch(ws, "stamp", null, "prompt"),
+    keep_prompt: () => {
+      const { stamp } = d(), now = (check.get(ws)?.issues || []).find((i) => i.code === "prompt_stale")?.details?.stamp;
+      if (stamp?.job) decide(stamp.job);
+      draftOf.patch(ws, "stamp", stamp && now && Object.keys(now).length ? { ...stamp, ...now } : null, "prompt");
+    },
   };
   let issueSig = "";
   function drawIssues() {
@@ -300,7 +309,7 @@ export function mountPrompt(el, { ws }) {
     if (heads.textContent !== about) heads.textContent = about;
     heads.hidden = !about;
     const pf = check.get(ws), all = pf?.issues || [];
-    const list = all.filter((i) => MINE.test(i.field || "") && !["prompt_empty", "prompt_stale", "wish_changed"].includes(i.code));
+    const list = all.filter((i) => MINE.test(i.field || "") && !["prompt_empty", "prompt_stale", "wish_changed", "cards_changed"].includes(i.code));
     const old = all.find((i) => i.code === "prompt_stale");
     const alias = isFrame(d()) ? 0 : fixAliases(prompt()).count, trad = tradCount(prompt().replace(/<d>[\s\S]*?<\/d>/g, ""));
     const sig = JSON.stringify([list, old, alias, trad >= 3]);
@@ -380,7 +389,7 @@ export function mountPrompt(el, { ws }) {
 
   // ---- wiring ----
   offs.push(draftOf.on(ws, (draft, origin) => {
-    if (origin !== "prompt" && origin !== "ai") body.sync();
+    if (origin !== "prompt" && origin !== "ai") body.sync(["apply", "undo", "reset"].includes(origin));      // asked for: also while the cursor is in the box
     draw();
     if (origin !== "prompt" && origin !== "ai") body.refresh();
   }));

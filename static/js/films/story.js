@@ -171,8 +171,10 @@ function mountPeople(el, s) {
 export function askScript(el, { job, data, changed }) {
   const script = data.script, off = [];
   const start = job.input.draft.cards || {};
-  let useNow = false;
-  const cards = () => (useNow ? draft.get(WS).cards : start);
+  let useNow = !!data.cards;                         // an answer that was left open keeps its choice
+  let kept = data.cards ? clone(data.cards) : null;  // and its pictures: the setup page may hold those of another story by now
+  const chosen = () => kept || draft.get(WS).cards;
+  const cards = () => (useNow ? chosen() : start);
   const upd = () => changed();
   const list = (a) => (Array.isArray(a) ? a : []);
 
@@ -192,7 +194,7 @@ export function askScript(el, { job, data, changed }) {
     useBox.box.checked = useNow; useBox.hidden = !useNow && same(draft.get(WS).cards, start);
   }
   let media = null;
-  const useBox = tick(t("films.ask.use_cards"), false, (on) => { useNow = on; drawCast(); upd(); });
+  const useBox = tick(t("films.ask.use_cards"), false, (on) => { useNow = on; kept = null; drawCast(); upd(); });
 
   const who = () => [["", t("films.ask.nobody")], ...list(script.cast).map((c) => [c.id, c.name || c.id])];
   function drawScenes() {
@@ -229,11 +231,11 @@ export function askScript(el, { job, data, changed }) {
     const now = JSON.stringify(Object.entries(d.cards).map(([k, c]) => [k, c.file]));
     if (now === seen) return;
     seen = now;
-    if (!mediaBox.hidden) { useNow = true; useBox.box.checked = true; }
+    if (!mediaBox.hidden) { kept = null; useNow = true; useBox.box.checked = true; }
     useBox.hidden = !useNow && same(d.cards, start);
     if (useNow && !castBox.contains(document.activeElement)) { drawCast(); upd(); }
   }));
-  return { value: () => ({ script, cards: useNow && !same(draft.get(WS).cards, start) ? clone(draft.get(WS).cards) : null }), zh: readable, unmount() { off.forEach((f) => f()); if (media) media.unmount(); } };
+  return { value: () => ({ script, cards: useNow && !same(chosen(), start) ? clone(chosen()) : null }), zh: readable, unmount() { off.forEach((f) => f()); if (media) media.unmount(); } };
 }
 
 /** One line of the script as a sentence. */

@@ -4,8 +4,8 @@ import * as draft from "../core/draft.js";
 import { toast, ask, menu } from "../core/ui.js";
 import { mountEditor } from "../prompt/editor.js";
 import { withOwnSound } from "../prompt/bits.js";
-import { E, put, btn, badge, fld, select, seg, tick, toggle, input, clock, parseClock, scope, clone, same, hint, thumb, cardList, cardLabel, errText, findingList, keepFocus } from "./util.js";
-import { getPlan, onPlan, onSettle, commit, setEdit, promptOf, isEdited, foldEdits, WS } from "./plan.js";
+import { E, put, btn, badge, fld, select, seg, tick, toggle, input, clock, parseClock, scope, clone, hint, thumb, cardList, cardLabel, errText, findingList, keepFocus } from "./util.js";
+import { getPlan, currentPlan, onPlan, onSettle, commit, setEdit, promptOf, isEdited, foldEdits, WS } from "./plan.js";
 import * as doc from "./doc.js";
 
 const WAIT = 700;
@@ -31,8 +31,8 @@ export function mountBlockEditor(el, { onSelect, onBack }) {
   const index = () => work.blocks.findIndex((b) => b.n === n);
 
   function sync() {
-    const p = getPlan().plan;
-    if (!p) { work = null; shown = ""; drop(); return; }
+    const p = currentPlan();
+    if (!p) { work = null; shown = ""; dirty = false; clearTimeout(timer); drop(); return; }
     if (dirty) return;                               // our own newer change is on its way
     work = clone(p.doc);
     if (!block()) n = work.blocks.length ? work.blocks[0].n : 0;
@@ -348,7 +348,7 @@ export function mountHeaderEditor(el) {
   const title = input("", (v) => change("title", v), { placeholder: t("films.md.unnamed") });
   const aspect = select([["", t("films.head.aspect_form")], ...doc.RATIOS.map((r) => [r, r])], "", (v) => change("aspect", v));
   const sg = segmentPicker((v) => change("segment", v), t("films.head.not_set"));
-  const face = facePicker((v) => { Object.assign(work.header, { face: v.face, depth: v.depth, mask: v.mask }); later(); }, t("films.head.not_set"));
+  const face = facePicker((v) => { if (!work) return; Object.assign(work.header, { face: v.face, depth: v.depth, mask: v.mask }); later(); }, t("films.head.not_set"));
   const mode = modePicker((v) => change("mode", v), t("films.head.not_set"));
   const hold = input("", (v, box) => { const x = parseClock(v || "0"); box.classList.toggle("bad", x === null || x > 600); if (x !== null && x <= 600) change("hold", x); }, { inputmode: "decimal" });
   const audio = toggle(t("films.head.audio_block"), false, (on) => change("audio_block", on));
@@ -360,13 +360,14 @@ export function mountHeaderEditor(el) {
   function later() { dirty = true; clearTimeout(timer); timer = setTimeout(save, WAIT); }
   async function save() {
     clearTimeout(timer);
-    if (!dirty || !work || !getPlan().plan) return;
+    if (!dirty || !work || !currentPlan()) return;
     dirty = false;
-    try { await commit(work.header, getPlan().plan.doc.blocks, { title: work.title }); } catch (e) { toast(errText(e), { kind: "error" }); return false; }
+    try { await commit(work.header, currentPlan().doc.blocks, { title: work.title }); } catch (e) { toast(errText(e), { kind: "error" }); return false; }
   }
   function draw() {
-    const p = getPlan().plan;
-    if (!p || dirty) return;
+    const p = currentPlan();
+    if (!p) { work = null; dirty = false; clearTimeout(timer); return; }
+    if (dirty) return;
     work = clone(p.doc);
     const h = work.header;
     title.set(work.title);
@@ -385,27 +386,42 @@ export function mountHeaderEditor(el) {
 /** The md as text, with the errors of the parser; a click on an error goes to its line. */
 export function mountRaw(el) {
   const s = scope();
-  let timer = 0;
+  const as = (n) => n, key = (text, edits) => JSON.stringify([text, edits || {}]);
+  let timer = 0, made = "", filled = "", at = as;      // made: text and edits that the box stands for; at: line of the md to line in the box
   const errs = E("div");
-  const box = E("textarea", { class: "area fm-raw", spellcheck: false, "aria-label": t("films.raw.title"), value: draft.get(WS).form.md.text,
+  const box = E("textarea", { class: "area fm-raw", spellcheck: false, "aria-label": t("films.raw.title"), readOnly: true,
     on: { input: () => { clearTimeout(timer); timer = setTimeout(save, WAIT); } } });
   put(el, hint(t("films.raw.hint")), errs, E("div", { "data-field": "form.md.text" }, box));
-  function save() { clearTimeout(timer); if (!same(draft.get(WS).form.md.text, box.value)) draft.patch(WS, "form.md.text", box.value, "films-raw"); }
+  /** Shows the md with the changed prompts in it. Nothing is stored before the user changes the box. */
+  function fill() {
+    const { text, edits } = draft.get(WS).form.md, now = key(text, edits), st = getPlan();
+    if (now === made || !box.readOnly && (box.value !== filled || document.activeElement === box)) return;
+    const own = Object.keys(edits || {}).length > 0, wait = own && (st.loading || !!st.error || !currentPlan());
+    const x = own && !wait ? doc.withPrompts(text, st.plan.doc.blocks, edits) : { text, line: as };
+    box.readOnly = wait; box.value = x.text; filled = box.value; at = x.line; made = wait ? "" : now;
+  }
+  function save() {
+    clearTimeout(timer);
+    if (box.readOnly || box.value === filled) return;
+    const count = (x) => (x.match(new RegExp(doc.MARK.source, "gim")) || []).length, moved = count(draft.get(WS).form.md.text) !== count(box.value);
+    filled = box.value; made = key(filled, {}); at = as;
+    draft.edit(WS, (set) => { set("form.md.edits", {}); if (moved) set("film.picks", null); set("form.md.text", filled); }, "films-raw");
+  }
   function draw() {
     const p = getPlan().plan;
-    if (document.activeElement !== box && box.value !== draft.get(WS).form.md.text) box.value = draft.get(WS).form.md.text;
-    put(errs, p ? findingList([...p.doc.errors.filter((x) => !doc.isUnwritten(p.doc, x.block, x.line)).map((x) => ({ ...x, level: "error" })), ...p.doc.warnings.map((x) => ({ ...x, level: "warn" }))], (f) => line(f.line)) : null);
+    fill();
+    put(errs, p ? findingList([...p.doc.errors.filter((x) => !doc.isUnwritten(p.doc, x.block, x.line)).map((x) => ({ ...x, level: "error" })), ...p.doc.warnings.map((x) => ({ ...x, level: "warn" }))].map((x) => ({ ...x, line: x.line && at(x.line) })), (f) => line(f.line)) : null);
   }
   function line(no) {
     if (!no) return;
-    const lines = box.value.split("\n"), at = lines.slice(0, no - 1).reduce((a, x) => a + x.length + 1, 0);
-    box.focus(); box.setSelectionRange(at, at + (lines[no - 1] || "").length);
+    const lines = box.value.split("\n"), from = lines.slice(0, no - 1).reduce((a, x) => a + x.length + 1, 0);
+    box.focus(); box.setSelectionRange(from, from + (lines[no - 1] || "").length);
     const y = (box.scrollHeight / Math.max(1, lines.length)) * (no - 1);
     box.scrollTop = Math.max(0, y - 80);
   }
-  box.addEventListener("blur", save);
+  box.addEventListener("blur", () => { save(); draw(); });
   s.listen(window, "pagehide", save);
   s.add(onSettle(save)); s.add(onPlan(draw)); s.add(draft.on(WS, (d, o) => { if (o !== "films-raw") draw(); }));
   draw();
-  return { unmount() { if (timer) save(); s.end(); el.replaceChildren(); } };
+  return { unmount() { save(); s.end(); el.replaceChildren(); } };
 }

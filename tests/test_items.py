@@ -1,8 +1,8 @@
 """生成清單 and 一鍵全自動 (8.6)."""
 from __future__ import annotations
 
-from .base import needs_ffmpeg, wait
-from .fake_llm import schema_of
+from .base import module, needs_ffmpeg, wait
+from .fake_llm import schema_of, three_fields
 from .test_prompt import PromptCase
 from .parallel import load_tests
 
@@ -89,6 +89,20 @@ class Items(ItemCase):
         item = self.items()[ids[0]]
         self.assertEqual(item["state"], "fail")
         self.assertTrue(item["findings"])
+
+    def test_a_prompt_without_a_wish_is_the_wish(self) -> None:
+        old = three_fields().replace("integrated_multimodal_description:", "integrated_multimodal_description: 紅色的風箏", 1)
+        ids = self.add(self.t2v(old))
+        self.http.post("/api/items/write", {"ids": ids, "auto": True, "confirm": []})
+        wait(lambda: self.state(ids[0]) == "sent", 20, "sent")
+        self.assertIn("红色的风筝", str(self.llm.requests[-1]))
+        self.assertEqual(self.items()[ids[0]]["draft"]["ai"]["wish"], "")
+        # the prompt of another picture says nothing about this one
+        first, other = (self.draft("multi", cards={"image:1": self.picture(n)}, form={"prompt": old, "ratio": "16:9"}) for n in (1, 2))
+        first["stamp"] = module("prompts.stamp").make(module("forms").normalize(first), "ref", "", 1, "none")
+        for draft, there in ((first, True), ({**other, "stamp": first["stamp"]}, False)):
+            job = self.http.post("/api/items/write", {"ids": self.add(draft), "auto": False}).json["jobs"][0]
+            self.assertEqual("風箏" in self.pjob(job["prompt_job"])["input"]["draft"]["ai"]["wish"], there)
 
     def test_stop(self) -> None:
         self.llm.gate.clear()

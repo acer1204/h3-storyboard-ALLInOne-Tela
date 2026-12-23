@@ -287,7 +287,7 @@ export function mountWizard(el, o) {
     const top = E("section", { class: "panel" }), line = E("div", { hidden: true }), stageBox = E("div", { class: "fm-stage", hidden: true });
     const units = E("div"), prompts = E("details", { class: "fm-fold fm-prompts", open: true }, E("summary", { text: t("films.wiz.prompts") }), units), list = E("details", { class: "panel fm-fold fm-gap" });
     put(host, top, line, stageBox, prompts, list);
-    const pj = mountPromptJob(units, { id, apply: false }), jobLine = mountJobLine(line, { ws: "md" });
+    const pj = mountPromptJob(units, { id, apply: false }), jobLine = mountJobLine(line, { ws: "md", mine: () => draft.get("md").stamp?.job === id });
     let blocks = null, sig = "", film = null, stage = null, staged = "", sending = false;
     const follow = followJob("md", (row) => {
       if (row && !film) prompts.open = false;
@@ -317,7 +317,8 @@ export function mountWizard(el, o) {
       sending = true;
       try { await draft.flush("md"); await busy(b, submit("md", { title: job.input.draft.title })); } finally { sending = false; }
     }
-    const edited = (md) => Object.keys(md.form.md.edits || {}).length > 0;
+    /** Would 生成 on the md page make something else than this job? */
+    const changed = (md) => md.form.md.text !== (job.result || {}).md_text || Object.keys(md.form.md.edits || {}).length > 0 || !!md.film.picks || md.form.md.render === "whole" || md.film.join === "none";
     /** What the page says and offers now: [title, text, buttons]. */
     function stand(inMd, off, plan, skip) {
       const act = (key, run, main) => btn(t(key), (ev) => run(ev.currentTarget), { kind: main ? "" : "ghost" });
@@ -328,14 +329,14 @@ export function mountWizard(el, o) {
       if (film) return [t("films.wiz.film_stop", { n, total: film.blocks }), t("films.wiz.film_stop_text"), [remake]];
       const text = plan ? t("films.wiz.ready_text", { n: plan.doc.blocks.length, len: secs(plan.seconds) }) + [["films.wiz.kept", plan.doc.blocks.filter((b) => b.passthrough).length], ["films.wiz.skipped", o.kind === "story_film" ? skip : 0]].map(([k, x]) => (x ? t(k, { n: x }) : "")).join("") : "";
       if (off) return [t("films.wiz.not_ready"), "", []];
-      if (inMd && draft.get("md").form.md.text !== job.result.md_text) return [t("films.wiz.in_md_changed"), t("films.wiz.in_md_changed_text"), [act("films.wiz.open_md", () => go("md"), true), act("films.wiz.use_again", (b) => apply(false, b))]];
-      if (inMd) return [t("films.wiz.in_md"), text, [act("films.wiz.use_run", send, true), act("films.wiz.open_md", () => go("md")), edited(draft.get("md")) ? act("films.wiz.use_again", (b) => apply(false, b)) : null]];
+      if (inMd && changed(draft.get("md"))) return [t("films.wiz.in_md_changed"), t("films.wiz.in_md_changed_text"), [act("films.wiz.use_here", (b) => apply(true, b), true), act("films.wiz.open_md", () => go("md"))]];
+      if (inMd) return [t("films.wiz.in_md"), text, [act("films.wiz.use_run", send, true), act("films.wiz.open_md", () => go("md"))]];
       return [t("films.wiz.ready"), text, [act("films.wiz.use_run", (b) => apply(true, b), true), act("films.wiz.use", (b) => apply(false, b))]];
     }
     function update(j) {
       const md = draft.get("md"), inMd = (md.stamp || {}).job === id, plan = j.result && j.result.plan;
       follow.key(plan ? plan.md_key : "");
-      const now = JSON.stringify([j.rev, inMd, inMd && [md.form.md.text === (j.result || {}).md_text, edited(md)], film && [film.id, film.state, film.blocks, film.film_state, (film.done_blocks || []).length]]);
+      const now = JSON.stringify([j.rev, inMd, inMd && changed(md), film && [film.id, film.state, film.blocks, film.film_state, (film.done_blocks || []).length]]);
       if (now === sig) return;
       sig = now;
       const fails = j.units.filter((u) => u.state === "fail"), skip = j.units.filter((u) => u.state === "skip").length;

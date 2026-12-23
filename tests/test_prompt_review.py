@@ -206,3 +206,106 @@ class PackErrors(AppCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AfterTheLastField(unittest.TestCase):
+    """Rules of the user that speak of other outputs must not leave them behind the prompt."""
+
+    def clean(self, tail: str, **more) -> str:
+        from h3tela.prompts import validate
+        text = ("integrated_multimodal_description:\n[Shot 1] 女子坐在桌前，慢慢举起酒杯，看着镜头微笑。\n\n"
+                "overall_soundscape:\n餐具碰撞声。\n\nnon_diegetic_music:\n缓慢的萨克斯。")
+        spec = validate.Spec(unit=1, profile="frames", seconds=10, audio="generate")
+        return validate.check(text + tail, spec, **more)["text"].split("non_diegetic_music:\n")[1]
+
+    def test_other_outputs_go(self) -> None:
+        for tail in ("\n\nfacts：\n1. 女性：画面中央。\n\nhappening：\n女性握着酒杯。", "\n\nHuman: \n好的，这是提示词正文：", "\n\n剧情分支：\n1. 举杯"):
+            self.assertEqual(self.clean(tail), "缓慢的萨克斯。", tail)
+
+    def test_a_hand_edit_is_never_cut(self) -> None:
+        self.assertIn("facts", self.clean("\n\nfacts：\n我自己寫的", by_hand=True))
+
+    def test_the_music_itself_stays(self) -> None:
+        for tail in ("\n\n节奏：每分钟 70 拍。", "\n低音线条：很轻。", "\n\n后半段加入鼓声。",
+                     "\n\n第二段音乐：\n轻快的弦乐", "\n\nFrom 5 s on:\nfaster strings", "\n\n乐器：\n钢琴和弦乐，后面加入鼓。"):
+            self.assertTrue(self.clean(tail).endswith(tail.strip()), tail)
+
+
+class WrittenForSomethingElse(unittest.TestCase):
+    """`stamp`: what counts as a prompt for other pictures, another wish or other options."""
+
+    def draft(self, mode: str = "fl", ws: str = "") -> dict:
+        from h3tela import forms
+        draft = forms.default_draft(ws or mode)
+
+        def card(name: str) -> dict:
+            return {**forms.default_card(), "file": {"src": "asset", "path": name * 64 + ".png"}}
+
+        draft["cards"] = {"image:1": card("a"), "image:2": card("b")}
+        draft["form"].update(mode=mode, prompt="integrated_multimodal_description: x", first=1, last=2)
+        draft["ai"]["wish"] = "揮手"
+        return draft
+
+    def stamped(self, **more) -> dict:
+        from h3tela.prompts import stamp
+        draft = self.draft(**more)
+        draft["stamp"] = stamp.make(draft, "frames", "1", 1, "generate", job="j")
+        self.assertEqual((stamp.swapped(draft), stamp.wish_changed(draft), stamp.options_changed(draft)), ([], False, False))
+        draft["form"]["prompt"] += "<d>[Chinese] </d>"
+        return draft
+
+    def test_the_place_of_a_frame_counts(self) -> None:
+        from h3tela.prompts import stamp
+        for first, last in ((2, 1), (2, 0), (1, 0)):
+            draft = self.stamped()
+            draft["form"].update(first=first, last=last)
+            self.assertTrue(stamp.swapped(draft), (first, last))
+        self.assertIn("首幀和尾幀互換", "".join(stamp.stale({**draft, "form": {**draft["form"], "first": 2, "last": 1}}, {})))
+
+    def test_wish_and_options(self) -> None:
+        from h3tela.prompts import stamp
+        draft = self.stamped()
+        draft["ai"]["wish"] = "跳舞"
+        self.assertTrue(stamp.wish_changed(draft), "also after a change by hand")
+        draft = self.stamped()
+        draft["ai"].update(dialogue="locked", lines=[{"speaker": "", "text": "你好", "lang": "Chinese"}])
+        self.assertTrue(stamp.options_changed(draft))
+        draft["stamp"]["ask_sha"] = ""
+        self.assertFalse(stamp.options_changed(draft), "a stamp of an older version")
+
+    def test_another_part_of_the_clip(self) -> None:
+        from h3tela.prompts import stamp
+        draft = self.draft("replace")
+        draft["cards"]["video:1"] = {**draft["cards"]["image:1"], "file": {"src": "asset", "path": "c" * 64 + ".mp4"}, "trim": [0, 10]}
+        draft["stamp"] = stamp.make(draft, "swap.short", "1", 1, "forced")
+        draft["cards"]["video:1"]["trim"] = [0, 5]
+        self.assertFalse(stamp.moved(draft), "a shorter end")
+        draft["cards"]["video:1"]["trim"] = [30, 40]
+        self.assertTrue(stamp.moved(draft))
+
+    def test_a_text_of_the_user_is_not_the_old_one(self) -> None:
+        from h3tela.prompts import facts, stamp
+        draft = self.stamped()
+        draft["form"]["prompt"], draft["form"]["first"], draft["ai"]["wish"] = "女子在海邊散步", 2, ""
+        self.assertEqual((stamp.swapped(draft), stamp.stale(draft, {}), facts.wish_of(draft)), ([], [], "女子在海边散步"))
+
+    def test_kept_once_and_noticed_again(self) -> None:
+        from h3tela.prompts import stamp
+        draft = self.stamped()
+        draft["form"].update(first=2, last=1)
+        draft["ai"]["wish"] = "跳舞"
+        draft["stamp"] = stamp.renew(draft, {})
+        self.assertEqual((stamp.swapped(draft), stamp.wish_changed(draft)), ([], False))
+        draft["form"]["first"] = 1
+        self.assertTrue(stamp.swapped(draft))
+
+    def test_look_cards_written_into_the_prompt(self) -> None:
+        from h3tela.prompts import stamp
+        draft = self.stamped()
+        draft["ai"]["dialogue"] = "free"
+        self.assertTrue(stamp.options_changed(draft))
+        draft = self.stamped()
+        draft["form"]["looks"] = {"image:1": {"hair": "长发"}}
+        self.assertTrue(stamp.options_changed(draft))
+        draft["stamp"]["ask_sha"] = draft["stamp"]["ask_sha"][:32]
+        self.assertFalse(stamp.options_changed(draft))

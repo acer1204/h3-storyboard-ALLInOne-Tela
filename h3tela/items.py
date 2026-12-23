@@ -12,6 +12,7 @@ from typing import Any
 from . import forms
 from .drafts import apply_patch, refresh_cards, uses_asset
 from .errors import ApiError, bad_request, conflict, not_found
+from .prompts.stamp import moved, swapped
 
 MAX_ITEMS = 1000
 MAX_NEW = 50
@@ -290,7 +291,12 @@ class Items:
             if item["state"] != "writing":
                 raise ApiError(409, "wrong_state", "已停止撰寫")
             item = copy.deepcopy(item)
-        row = self._app.prompts.create("single", item["draft"], idem=f"item-{ident}-{item['rev']}", item=ident,
+        draft = item["draft"]
+        prompt = draft["form"]["prompt"]
+        # as 請 AI 撰寫 in the form does: without a wish the prompt is the wish, unless it describes other material
+        if not draft["ai"]["wish"].strip() and prompt.strip() and not swapped(draft) and not moved(draft):
+            draft = {**draft, "ai": {**draft["ai"], "wish": prompt[:4000]}}
+        row = self._app.prompts.create("single", draft, idem=f"item-{ident}-{item['rev']}", item=ident,
                                        auto=bool(item["auto"]))
         with self._lock:
             now = self._items.get(ident)

@@ -1,15 +1,16 @@
 // Sending a film and following its newest job; used by the md view and by the packs.
 import { t } from "../core/i18n.js";
-import { post } from "../core/api.js";
+import { get, post } from "../core/api.js";
 import * as store from "../core/store.js";
 import * as draft from "../core/draft.js";
 import * as check from "../core/check.js";
 import { go } from "../core/router.js";
-import { toast, busy } from "../core/ui.js";
+import { toast, ask, busy } from "../core/ui.js";
 import { submit, preview, issueChip } from "../gen/submit.js";
 import { mountCards } from "../gen/cards.js";
 import { E, put, btn, badge, fld, select, toggle, scope, hint, errText } from "./util.js";
 import { isActive, jobText, jobTone } from "./states.js";
+import { settle } from "./plan.js";
 
 /** Options that decide how the pieces become one film. */
 export function mountJoin(el, { ws }) {
@@ -83,16 +84,35 @@ export function mountBar(el, { ws, reason, title, before = async () => true }) {
   return { draw, run, unmount() { s.end(); el.replaceChildren(); } };
 }
 
+/** What a film is rendered from, in a fixed order of keys; without names and what only the AI reads. */
+function content(d) {
+  const { prompt, looks, md: { name, path, ...md }, ...form } = d.form;
+  return JSON.stringify([form, md, Object.entries(d.cards || {}).map(([k, c]) => [k, c.file, c.trim, c.opts]).sort(), d.models, d.loras, d.recipe, d.must, d.triggers],
+    (_, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort()) : v));
+}
+
+/** A stopped film goes on with the content it was started with: asks when there is other content by now. mine(): the md is that film's. */
+async function goOn(id, mine) {
+  if (!(await settle())) return false;
+  await draft.flush("md");
+  const then = (await get(`/api/jobs/${id}`)).draft, now = draft.get("md");
+  if (content(then) === content(now) || (then.form.md.text !== now.form.md.text && !mine())) return true;
+  const a = await ask({ title: t("films.job.resume_q"), body: t("films.job.resume_body"), buttons: [{ id: "cancel", label: t("films.cancel"), kind: "ghost" }, { id: "yes", label: t("films.job.resume_yes"), kind: "primary" }] });
+  return !!a;
+}
+
 /**
  * What can be done with the newest film once it has ended: go on after a stop, join the finished pieces, open the record.
  * While it runs the line is hidden, because the stage below shows the progress and the cancel button.
  */
-export function mountJobLine(el, { ws }) {
+export function mountJobLine(el, { ws, mine = () => true }) {
   let row = null, sig = "";
   el.classList.add("fm-job");
-  const act = (name, body, done) => async (ev) => {
+  const act = (name, body, done, before) => async (ev) => {
+    const b = ev.currentTarget, id = row.id;
     try {
-      const r = await busy(ev.currentTarget, post(`/api/jobs/${row.id}/${name}`, body(), { timeout: 60000 }));
+      if (before && !(await busy(b, before(id)))) return;
+      const r = await busy(b, post(`/api/jobs/${id}/${name}`, body(), { timeout: 60000 }));
       for (const w of r.warnings || []) toast(typeof w === "string" ? w : w.text, { kind: "warn", ms: 9000 });
       toast(done, { kind: "ok" });
     } catch (e) { toast(errText(e), { kind: "error" }); }
@@ -115,7 +135,7 @@ export function mountJobLine(el, { ws }) {
       e ? E("span", { class: "fm-bad" }, ` ${e.block ? `${t("films.block_n", { n: e.block })}：` : ""}${e.title || e.code}`) : null,
       row.film_state === "error" ? E("span", { class: "fm-bad", text: ` ${t("films.job.film_failed")}` }) : null),
     E("span", { class: "row" },
-      stopped ? btn(t("films.job.resume", { n: row.next }), act("resume", () => ({}), t("films.job.resumed")), { ic: "play", kind: "mini" }) : null,
+      stopped ? btn(t("films.job.resume", { n: row.next }), act("resume", () => ({}), t("films.job.resumed"), ws === "md" ? (x) => goOn(x, mine) : null), { ic: "play", kind: "mini" }) : null,
       canJoin ? btn(t("films.job.join"), act("join", () => ({ sound: soundOf() }), t("films.job.join_started")), { ic: "merge" }) : null,
       btn(t("films.job.show"), () => go("history", { id: row.id }), { ic: "eye" })));
   }
